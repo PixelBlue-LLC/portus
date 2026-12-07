@@ -17,3 +17,4 @@ export * from './plans';
 export * from './optionImport';
 export * from './market';
 export * from './watch';
+export * from './feed';

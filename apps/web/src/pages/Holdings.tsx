@@ -10,6 +10,8 @@ import {
   nameIn,
   parseHoldingsCsv,
   parsePastedHoldings,
+  parseFeed,
+  applyFeed,
   type CashByAccount,
   type Holding,
   type ImportMode,
@@ -19,7 +21,7 @@ import {
 } from 'portus-core';
 import { refreshMarket } from '../actions';
 import type { Derived } from '../derived';
-import { num, usd } from '../format';
+import { num, timeLabel, usd } from '../format';
 import { getLang, t } from '../i18n';
 import { setState, updateSettings, type AppState } from '../store';
 import { Card, ConcRow, Money } from '../ui';
@@ -233,6 +235,11 @@ export function Holdings({ s, d }: { s: AppState; d: Derived }) {
             {multi ? t('hold.accountsN', { n: d.accounts.length }) : ''}
             {t('hold.priceSrc', { s: d.hasQuotes ? t('hold.srcQuotes') : t('hold.srcNone') })}
           </span>
+          {s.settings.feedUrl && s.feedStatus?.ok ? (
+            <span className="label">
+              {t('feed.inUse', { s: s.feedStatus.source ? t('feed.okSource', { s: s.feedStatus.source }) : '', t: timeLabel(s.feedStatus.at) })}
+            </span>
+          ) : null}
         </div>
         <a className="btn" href="#/holdings/edit">
           {t('hold.edit')}
@@ -613,18 +620,40 @@ export function HoldingsEditor({ s }: { s: AppState }) {
         <Card>
           <h2>{t('imp.csvTitle')}</h2>
           <p className="body" style={{ margin: 0, fontSize: 14, lineHeight: 1.6 }}>
-            {t('imp.csvBody')}
+            {t('imp.csvBody')} {t('imp.jsonNote')}
           </p>
           <input
             ref={fileRef}
             type="file"
-            accept=".csv,text/csv,text/plain"
+            accept=".csv,.json,text/csv,text/plain,application/json"
             className="sr"
             onChange={async (e) => {
               const f = e.target.files?.[0];
               if (!f) return;
-              startImport(parseHoldingsCsv(await f.text(), getLang()), 'csv');
+              const text = await f.text();
               e.target.value = '';
+              // Portus 数据接口格式的 .json：可以一次含多个账户，同名账户整体替换
+              if (/\.json$/i.test(f.name) || text.trimStart().startsWith('{')) {
+                const feed = parseFeed(text, getLang());
+                if (feed.errors.length) return setMsg(feed.errors[0]!);
+                const now = new Date().toISOString();
+                const accounts = feed.accounts.map((a) => ({ ...a, holdings: a.holdings.map((h) => (h.noQuote && !h.valuedAt ? { ...h, valuedAt: now } : h)) }));
+                const applied = applyFeed({ holdings: workingHoldings, cash: workingCash }, accounts, { wasSample });
+                setRows(applied.holdings.map(toRow));
+                setCash(Object.fromEntries(Object.entries(applied.cash).map(([a, v]) => [a, String(v)])));
+                setExtraAccounts([]);
+                setAcct(accounts[0]!.name);
+                setWasSample(false);
+                setMsg(
+                  t('feed.imported', {
+                    n: accounts.length,
+                    list: joinList(accounts.map((a) => a.name), getLang()),
+                    warn: feed.warnings.length ? t('feed.importWarn', { n: feed.warnings.length }) : '',
+                  }),
+                );
+                return;
+              }
+              startImport(parseHoldingsCsv(text, getLang()), 'csv');
             }}
           />
           <button className="btn" onClick={() => fileRef.current?.click()}>

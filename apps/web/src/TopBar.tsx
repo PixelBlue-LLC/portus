@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { usMarketSession } from 'portus-core';
-import { refreshMarket } from './actions';
+import { refreshAll } from './actions';
 import { getLang, t, type MsgKey } from './i18n';
 import { updateSettings, type AppState } from './store';
 import { allZones, browserZone, clockIn, COMMON_ZONES, zoneLabel, zoneShort } from './timezones';
@@ -110,8 +110,8 @@ export function TopBar({ s }: { s: AppState }) {
         )}
         <span aria-hidden="true" className="caret">▾</span>
       </button>
-      {st.finnhubKey ? (
-        <button className="btn small" onClick={() => void refreshMarket()} disabled={s.loading} aria-label={t('common.refresh')}>
+      {st.finnhubKey || st.feedUrl ? (
+        <button className="btn small" onClick={() => void refreshAll()} disabled={s.loading} aria-label={t('common.refresh')}>
           <span className="wide">{s.loading ? t('common.refreshing') : t('common.refresh')}</span>
           <span className="narrow" aria-hidden="true">{s.loading ? '…' : '↻'}</span>
         </button>

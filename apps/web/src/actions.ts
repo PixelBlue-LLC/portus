@@ -1,6 +1,7 @@
-import { watchStatus, alertSymbols, attributionPrompt, askPrompt, etfMovers, nameIn, sectorPrompt, SECTOR_ETFS, TRANSLATE_SYSTEM_PROMPT } from 'portus-core';
+import { applyFeed, parseFeed, watchStatus, alertSymbols, attributionPrompt, askPrompt, etfMovers, nameIn, sectorPrompt, SECTOR_ETFS, TRANSLATE_SYSTEM_PROMPT } from 'portus-core';
 import { askClaude } from './data/anthropic';
 import { fetchHeadlines, fetchMarket, fetchQuotes } from './data/finnhub';
+import { fetchFeedText } from './data/feed';
 import { getLang, t } from './i18n';
 import { getState, setState } from './store';
 
@@ -10,6 +11,48 @@ function quoteSymbols(s: ReturnType<typeof getState>): { held: string[]; extra: 
     held: s.holdings.filter((h) => !h.noQuote).map((h) => h.symbol),
     extra: [...alertSymbols(s.alerts), ...s.plans.filter((p) => !p.archived).map((p) => p.symbol), ...s.candidates, ...(s.watchlist ?? []).map((w) => w.symbol)],
   };
+}
+
+/**
+ * 从数据接口读持仓（用户自己的适配器）：同名账户整体更新，其他账户不动。
+ * 返回错误文字，成功返回 null。
+ */
+export async function readFeed(): Promise<string | null> {
+  const s = getState();
+  const url = s.settings.feedUrl.trim();
+  if (!url) return null;
+  const at = new Date().toISOString();
+  try {
+    const parsed = parseFeed(await fetchFeedText(url), getLang());
+    if (parsed.errors.length) {
+      setState({ feedStatus: { at, ok: false, error: parsed.errors[0] } });
+      return parsed.errors[0]!;
+    }
+    // 没写 asOf 的适配器：债券等没有行情的持仓按读取时间登记
+    const accounts = parsed.accounts.map((a) => ({ ...a, holdings: a.holdings.map((h) => (h.noQuote && !h.valuedAt ? { ...h, valuedAt: at } : h)) }));
+    setState((st) => {
+      const next = applyFeed({ holdings: st.holdings, cash: st.cashByAccount }, accounts, { wasSample: !!st.isSample });
+      return {
+        holdings: next.holdings,
+        cashByAccount: next.cash,
+        isSample: false,
+        attribution: undefined,
+        feedStatus: { at, ok: true, source: parsed.source, asOf: parsed.asOf, accounts: accounts.map((a) => a.name), warnings: parsed.warnings.slice(0, 5) },
+      };
+    });
+    return null;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    setState({ feedStatus: { at, ok: false, error: msg } });
+    return msg;
+  }
+}
+
+/** 顶栏的「刷新」：先读数据接口（设了的话），再刷新行情 */
+export async function refreshAll(): Promise<void> {
+  const s = getState();
+  if (s.settings.feedUrl && s.settings.feedOnRefresh) await readFeed();
+  await refreshMarket();
 }
 
 /** 完整刷新：报价、52 周区间、新闻、财报、行业。手动点「刷新」、保存持仓、每小时第一次自动刷新时用 */
@@ -131,7 +174,8 @@ export async function explainSector(etf: string, changePct: number): Promise<voi
 export function autoRefresh(): Promise<void> {
   const fullAt = getState().market.fullAt;
   const old = !fullAt || Date.now() - Date.parse(fullAt) > 60 * 60000;
-  return old ? refreshMarket() : refreshQuotes();
+  // 每小时一次的完整刷新顺便读数据接口；5 分钟一次的报价刷新不读
+  return old ? refreshAll() : refreshQuotes();
 }
 
 export async function runAttribution(facts: string): Promise<void> {

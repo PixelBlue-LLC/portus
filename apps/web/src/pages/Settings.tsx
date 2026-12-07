@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { DEFAULT_RULES, ruleLabel } from 'portus-core';
-import { refreshMarket } from '../actions';
+import { readFeed, refreshMarket } from '../actions';
+import { timeLabel } from '../format';
 import { QUOTE_SITES } from '../links';
 import { APP_NAME, REPO_URL } from '../brand';
 import { clearAll, exportBackup, importBackup, updateSettings, type AppState, type ThemePref } from '../store';
@@ -71,6 +72,8 @@ export function Settings({ s }: { s: AppState }) {
             </button>
             {s.market.errors.length ? <div className="banner bad">{s.market.errors.join(t('common.sep'))}</div> : null}
           </Card>
+
+          <FeedCard s={s} />
 
           <Card>
             <h2>{t('set.display')}</h2>
@@ -193,5 +196,56 @@ export function Settings({ s }: { s: AppState }) {
         </div>
       </div>
     </>
+  );
+}
+
+/** 数据接口：用户自己的适配器地址（格式见 docs/DATA-FEED.md） */
+function FeedCard({ s }: { s: AppState }) {
+  const st = s.settings;
+  const [busy, setBusy] = useState(false);
+  const fs = s.feedStatus;
+  return (
+    <Card>
+      <h2>{t('feed.title')}</h2>
+      <p className="body" style={{ margin: 0, fontSize: 14, lineHeight: 1.6 }}>
+        {t('feed.body')}{' '}
+        <a href="https://github.com/PixelBlue-LLC/portus/blob/main/docs/DATA-FEED.md" target="_blank" rel="noreferrer">
+          {t('feed.doc')}
+        </a>
+      </p>
+      <label className="field">
+        <span>{t('feed.url')}</span>
+        <input className="input" inputMode="url" autoComplete="off" spellCheck={false} value={st.feedUrl} placeholder={t('feed.urlPh')} onChange={(e) => updateSettings({ feedUrl: e.target.value.trim() })} />
+      </label>
+      <label className="row" style={{ gap: 6, fontSize: 14 }}>
+        <input type="checkbox" checked={st.feedOnRefresh} onChange={(e) => updateSettings({ feedOnRefresh: e.target.checked })} />
+        {t('feed.onRefresh')}
+      </label>
+      <div className="row">
+        <button
+          className="btn"
+          disabled={!st.feedUrl || busy}
+          onClick={async () => {
+            setBusy(true);
+            await readFeed();
+            setBusy(false);
+          }}
+        >
+          {busy ? t('feed.reading') : t('feed.readNow')}
+        </button>
+      </div>
+      {fs ? (
+        fs.ok ? (
+          <div className="notice">
+            {t('feed.ok', { t: timeLabel(fs.at), list: (fs.accounts ?? []).join(t('common.sep')) })}
+            {fs.source ? t('feed.okSource', { s: fs.source }) : ''}
+            {fs.warnings?.length ? <div className="label">{t('feed.warn', { n: fs.warnings.length, list: fs.warnings.join(t('common.sep')) })}</div> : null}
+          </div>
+        ) : (
+          <div className="banner bad">{t('feed.fail', { t: timeLabel(fs.at), e: fs.error ?? '' })}</div>
+        )
+      ) : null}
+      <span className="label">{t('feed.privacy')}</span>
+    </Card>
   );
 }

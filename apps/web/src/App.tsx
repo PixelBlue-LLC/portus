@@ -13,7 +13,7 @@ import { Today } from './pages/Today';
 import { resolveLang, setLang, t, type MsgKey } from './i18n';
 import { exitSample, getState, useAppState } from './store';
 import { TopBar } from './TopBar';
-import { autoRefresh } from './actions';
+import { autoRefresh, readFeed } from './actions';
 import { shouldAutoRefresh } from 'portus-core';
 
 const TABS: ReadonlyArray<{ path: string; label: MsgKey }> = [
@@ -44,6 +44,9 @@ function useAutoRefresh() {
       void autoRefresh();
     };
     tick();
+    // 只设了数据接口、没有行情 key 时，打开页面读一次持仓
+    const st0 = getState();
+    if (!st0.settings.finnhubKey && st0.settings.feedUrl && st0.settings.feedOnRefresh) void readFeed();
     const id = setInterval(tick, 30000);
     document.addEventListener('visibilitychange', tick);
     return () => {

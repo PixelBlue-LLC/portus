@@ -27,6 +27,10 @@ export interface Settings {
   autoRefreshMin: number;
   /** 点股票代码时去哪个公开网站看价格 */
   quoteSite: 'yahoo' | 'google' | 'tradingview';
+  /** 数据接口地址：用户自己的适配器，输出 Portus 格式的持仓（docs/DATA-FEED.md）；空 = 不用 */
+  feedUrl: string;
+  /** 刷新时顺便从数据接口读持仓 */
+  feedOnRefresh: boolean;
 }
 
 export interface MarketCache {
@@ -85,6 +89,8 @@ export interface AppState {
   welcomeDismissed?: boolean;
   /** 板块的 AI 解读：ETF 代码 → 解读文字和时间 */
   sectorNotes?: Record<string, { text: string; at: string }>;
+  /** 上次从数据接口读持仓的结果 */
+  feedStatus?: { at: string; ok: boolean; source?: string; asOf?: string; accounts?: string[]; error?: string; warnings?: string[] };
   /** 相关性热力图里暂时不看的代码（持仓或观望里点掉的） */
   corrOff?: string[];
   /** 观望列表：没持有、但在看的股票 */
@@ -143,6 +149,8 @@ export const DEFAULT_SETTINGS: Settings = {
   tzSecondary: 'America/New_York',
   autoRefreshMin: 5,
   quoteSite: 'yahoo',
+  feedUrl: '',
+  feedOnRefresh: true,
 };
 
 const EMPTY_MARKET: MarketCache = { quotes: {}, sectors: [], news: [], earnings: {}, industries: {}, errors: [] };

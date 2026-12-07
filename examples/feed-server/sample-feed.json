@@ -1,0 +1,20 @@
+{
+  "portus": 1,
+  "source": "Example adapter",
+  "asOf": "2026-12-07T21:00:00Z",
+  "accounts": [
+    {
+      "name": "Example Broker",
+      "cash": 1250.5,
+      "holdings": [
+        { "symbol": "AAPL", "qty": 10, "avgCost": 180.0 },
+        { "symbol": "VTI", "qty": 2.5, "totalCost": 700.0 },
+        { "symbol": "US-T Note 1.5 Jan30'30", "qty": 1, "totalCost": 995.0, "marketValue": 987.7, "name": "US Treasury note (example)" }
+      ]
+    },
+    {
+      "name": "Another Broker",
+      "holdings": [{ "symbol": "MSFT", "qty": 4, "avgCost": 420.0 }]
+    }
+  ]
+}
