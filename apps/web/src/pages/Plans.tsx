@@ -49,7 +49,7 @@ export function Plans({ s, d }: { s: AppState; d: Derived }) {
 
 // ---------- 提醒 ----------
 
-function AlertsCard({ s, d }: { s: AppState; d: Derived }) {
+export function AlertsCard({ s, d }: { s: AppState; d: Derived }) {
   const lang = getLang();
   const [type, setType] = useState<AlertType>('price_below');
   const [symbol, setSymbol] = useState('');
@@ -174,7 +174,7 @@ function updatePlan(id: string, fn: (p: Plan) => Plan) {
   setState((st) => ({ plans: st.plans.map((p) => (p.id === id ? fn(p) : p)) }));
 }
 
-function PlansSection({ s, d }: { s: AppState; d: Derived }) {
+export function PlansSection({ s, d }: { s: AppState; d: Derived }) {
   const lang = getLang();
   const [symbol, setSymbol] = useState('');
   const [side, setSide] = useState<'buy' | 'sell'>('buy');

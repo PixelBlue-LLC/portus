@@ -1,6 +1,6 @@
 # Portus · 开源版
 
-> 进度、卡点、下一步只看 Google Sheets「PixelBlue 排期表」的 Market Compass 页。本文件只写怎么干活。
+> 进度、卡点、下一步只看 Google Sheets「PixelBlue 排期表」的 Portus 页。本文件只写怎么干活。
 > 旧的私有版在 `~/PixelBlue-LLC/MarketCompass`（Python + Schwab，自己用），这里是从零重写的开源版。计划见 Claude Docs「Market Compass 开源重写计划」。
 
 ## 产品硬约束
@@ -38,7 +38,12 @@
 - **ETF 成分表自动更新（2026-11-18）**：`scripts/update_etf_holdings.py`（只用标准库）从 State Street 的公开文件（`holdings-daily-us-en-<代码>.xlsx` + `navhist-us-en-<代码>.xlsx`）生成 `packages/core/src/etfData.ts`：SPY 和 9 只 XL* 板块基金的前十大、权重、每份 ETF 含多少股（持股数 ÷ 基金流通份额）。页面上 `etfTop` 用「每份股数 × 成分股现价 ÷ ETF 现价」重算权重（ETF 和前十大都有报价才算，否则用数据日期的权重），所以权重每天跟着价格变，名单只在跑脚本时更新。QQQ、SMH、SOXX、IWM 仍是手工静态表（iShares 的文件下载地址每只基金不同，没接）。**不要放进 GitHub Actions 自动跑**（2026-11-18 查过）：State Street 的网站条款写着网站信息只能为自己使用，不能复制、传播或再发布，数据库内容也不能为自己以外的人转发。内置表本来就是摘录（以前从 stockanalysis.com 抄的也一样）。**2026-11-18 决定**：开源免费阶段保留内置表（用户打开就能用）；**开始收费前必须处理**：请律师看，或者向 State Street 书面申请许可，否则改成用户自己提供（脚本在用户自己电脑上跑、生成文件导入）。
 - **穿透页**：相关性在上、ETF 穿透在下。相关性是横纵热力图（正相关橙红、负相关蓝，不用涨跌的红绿），可以「走势相近的排一起」（core 的 `orderByCorrelation`）或按仓位排，热力图上方选比较哪些股票：持仓（仓位最大的 12 只）和观望可以逐个点掉（`corrOff`），也可以手动加任意代码（存在 `candidates`，只用来比较，不进持仓或观望；有 Twelve Data key 时自动拉这一只的日线）；没有日线数据时也画空格子。
 - **数据接口（2026-12-07）**：Portus 不连任何券商，只规定一种 JSON 格式（`docs/DATA-FEED.md`，中英双语，`"portus": 1`）。core 的 `feed.ts`：`parseFeed` 校验并转成持仓（没有代码的按市值、`noQuote`；有问题的行跳过并给出提示），`applyFeed` 同名账户整体替换、其他账户不动（测试在 `feed.test.ts`）。网页上两种用法：持仓编辑页的文件导入认 `.json`；设置里填地址（`settings.feedUrl`，`data/feed.ts` 读，10 秒超时、不带 cookie），「现在读取」、顶栏刷新（`refreshAll`）和每小时的完整刷新会读，结果在 `feedStatus`。示例适配器在 `examples/feed-server/serve_feed.py`（标准库，只监听 127.0.0.1，回 CORS 和 `Access-Control-Allow-Private-Network`）。**仓库里不放任何券商的适配器**；用户的私人适配器（比如用旧版 Market Compass 的 Schwab 代码）放在他自己的电脑上，以后再做。改格式要同步改文档、`parseFeed` 和测试，只做加字段的兼容改动，不兼容的改动要换版本号。
-- 页面：「穿透」`pages/Risk.tsx`（ETF 穿透 + 相关性），「日历」`pages/Calendar.tsx`，「计划」`pages/Plans.tsx`（提醒 + 分批计划），期权页的导入卡片在 `pages/Options.tsx`。示例数据带两条示例提醒和一个示例计划（id 以 `sample-` 开头），退出示例时只清这些。布局还没重做（等阶段二全部测完再改）。
+- **布局（2026-12-15 改版，照 `Portus-Plus.html` 稿子）**：顶部三个导航 **资产 / 分析 / 动态**，右上角「工具」（⌘K 搜功能）、隐藏金额（`settings.hideAmounts`，`format.ts` 的 `usd` / `signedUsd` 统一显示 ••••）、设置；行情时段、更新时间、刷新、语言在顶栏下面一条细的状态行（`TopBar.tsx`）。配色和间距在 `styles.css` 末尾「2026-12 新布局」一节，`.card` 改成上分隔线 + 留白，深色模式照旧。
+  - **资产** `pages/Portfolio.tsx`：总资产（可选账户）+ 走势图 + 持仓列表。走势来自 `snapshots`：App 每次算出总资产就用 core 的 `recordSnapshot` 记今天一条（同一天只留最后一次，示例不记），`snapshotSeries` 取范围；不到两天时显示持仓分布条。示例数据的走势是虚构曲线。持仓行点开看各账户明细、IBKR 那几列数字；「合并 ETF 重叠」（`settings.mergeEtf`）用 core 的 `etfOverlap` 把 ETF 前十大里和直接持股重叠的部分挪到股票名下（总额不变）。每行的「集中度提醒」就是一条 `weight_above` 提醒（id `cap-代码`，`viaEtf: true`，按 `lookThrough` 的含 ETF 敞口判断）。
+  - **分析** `pages/Analysis.tsx`：子标签 资金流向（新的桑基图，账户 → 合并后的持仓，持仓太多时换成表格）/ 穿透明细 / 风险（评分、集中度、主题）/ 相关性 / 市场 / 期权。路由 `#/analysis/<子标签>[/参数]`。
+  - **动态** `pages/Activity.tsx`：全部（提醒、组合简报、AI 解读、明天看什么、接下来 7 天、最近笔记）/ 提醒与自选 / 分批计划 / 日历 / 我的记录（`notes`，进备份）。
+  - 旧地址（`#/holdings`、`#/market/XLK`、`#/plans` 等）在 `routes.ts` 里映射到新位置，有测试。旧页面组件（Market、Options、Calendar、Plans 里的卡片、Risk 里的穿透和相关性、Today 里的小组件）照用，嵌进新页面时用 `.embedded` 藏掉自己的大标题。
+  - 示例数据有两个账户（Brokerage、Roth IRA，VOO 在后者），用来演示多账户和 ETF 重叠。
 
 ## 常用命令
 

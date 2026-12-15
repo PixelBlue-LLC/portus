@@ -1,13 +1,24 @@
 import { getLang } from './i18n';
 
 const MINUS = '−';
+/** 右上角「隐藏金额」打开时，所有美元金额显示成这个 */
+export const MASK = '••••';
+let hidden = false;
+export function setHidden(v: boolean): void {
+  hidden = v;
+}
+export function isHidden(): boolean {
+  return hidden;
+}
 
 export function usd(v: number, digits = 0): string {
+  if (hidden) return MASK;
   const s = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
   return `${v < 0 ? MINUS : ''}$${s}`;
 }
 
 export function signedUsd(v: number, digits = 0): string {
+  if (hidden) return MASK;
   const s = Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
   return `${v < 0 ? MINUS : '+'}$${s}`;
 }

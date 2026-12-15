@@ -130,7 +130,9 @@ export function etfMovers(
 
 /** 同一家公司的不同股份类别合并显示（GOOG 和 GOOGL 都是 Alphabet） */
 const SHARE_CLASS: Record<string, string> = { GOOG: 'GOOGL', 'BRK.A': 'BRK.B' };
-const canon = (s: string) => SHARE_CLASS[s] ?? s;
+/** 同一家公司的不同股份类别并成一个代码（GOOG → GOOGL） */
+export const canonSymbol = (s: string) => SHARE_CLASS[s] ?? s;
+const canon = canonSymbol;
 
 /** 解析用户填的成分表：每行「代码 权重%」，逗号、空格、制表符都行 */
 export function parseEtfTop(text: string): Array<[string, number]> {

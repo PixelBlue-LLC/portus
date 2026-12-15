@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   accountNames,
   accountOf,
@@ -7,7 +7,6 @@ import {
   DEFAULT_ACCOUNT,
   joinList,
   mergeHoldings,
-  nameIn,
   parseHoldingsCsv,
   parsePastedHoldings,
   parseFeed,
@@ -16,39 +15,12 @@ import {
   type Holding,
   type ImportMode,
   type ImportResult,
-  type PortfolioView,
-  type Position,
 } from 'portus-core';
 import { refreshMarket } from '../actions';
-import type { Derived } from '../derived';
-import { num, timeLabel, usd } from '../format';
+import { usd } from '../format';
 import { getLang, t } from '../i18n';
 import { setState, updateSettings, type AppState } from '../store';
-import { Card, ConcRow, Money } from '../ui';
-import { QuoteLink } from './Sectors';
-import { WatchlistCard } from './Watchlist';
-
-const PALETTE = ['var(--accent)', 'color-mix(in srgb, var(--accent) 65%, var(--card))', 'var(--warn)', 'color-mix(in srgb, var(--muted) 80%, var(--card))', 'color-mix(in srgb, var(--muted) 50%, var(--card))', 'color-mix(in srgb, var(--muted) 30%, var(--card))'];
-
-function allocation(view: PortfolioView) {
-  const alloc = [...view.positions.slice(0, 5).map((p) => ({ label: p.noQuote ? (p.name ?? p.symbol).slice(0, 18) : p.symbol, w: p.weight }))];
-  const others = view.positions.slice(5).reduce((sum, p) => sum + p.weight, 0);
-  if (others > 0) alloc.push({ label: t('common.other'), w: Math.round(others * 10) / 10 });
-  if (view.cash > 0) alloc.push({ label: t('common.cash'), w: Math.round((view.cash / view.totalValue) * 1000) / 10 });
-  return alloc;
-}
-
-function priceNote(p: Position): string {
-  if (p.priceSource === 'quote') return '';
-  return p.priceSource === 'manual' ? t('hold.priceImport') : t('hold.priceCost');
-}
-
-/** 表格里的金额：两位小数、不带 $，和券商的持仓表一样 */
-const n2 = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const signed2 = (v: number) => `${v < 0 ? '−' : '+'}${n2(Math.abs(v))}`;
-const qtyText = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 4 });
-/** 债券、期权等没有代码的行显示券商给的描述 */
-const label = (p: Position) => (p.noQuote ? (p.name ?? p.symbol) : p.symbol);
+import { Card, Money } from '../ui';
 
 /** 没有行情的持仓，市值登记超过这么多天就标黄提醒更新 */
 const STALE_DAYS = 30;
@@ -60,7 +32,7 @@ function dateLabel(iso: string): string {
 }
 
 /** 「不拉行情 · 市值登记于 11月18日」；超过 30 天或不知道日期时标黄 */
-function ValuedNote({ at }: { at?: string }) {
+export function ValuedNote({ at }: { at?: string }) {
   if (!at) return <span className="warn-text">{t('ht.noQuote')} · {t('ht.valuedUnknown')}</span>;
   const days = Math.floor((Date.now() - Date.parse(at)) / 864e5);
   const old = days > STALE_DAYS;
@@ -69,300 +41,6 @@ function ValuedNote({ at }: { at?: string }) {
       {t('ht.noQuote')} · {t('ht.valuedAt', { d: dateLabel(at) })}
       {old ? t('ht.valuedOld', { n: days }) : ''}
     </span>
-  );
-}
-
-const toneOf = (v: number | null | undefined) => (v == null || v === 0 ? '' : v < 0 ? 'neg' : 'pos');
-const pctText = (v: number) => `${v < 0 ? '−' : '+'}${Math.abs(v).toFixed(2)}%`;
-
-/** 一个格子两行：上面主数字，下面小字（涨跌、均价等） */
-function Two({ main, sub, mainTone = '', subTone = '' }: { main: ReactNode; sub?: ReactNode; mainTone?: string; subTone?: string }) {
-  return (
-    <td className="num">
-      <span className={`m ${mainTone}`}>{main}</span>
-      <span className={`s ${subTone}`}>{sub ?? '\u00a0'}</span>
-    </td>
-  );
-}
-
-/** 「+1.23 · +0.22%」：涨跌金额和百分比放在一起，涨绿跌红 */
-function chg(abs: number | null, pct: number | null): ReactNode {
-  if (abs == null && pct == null) return '—';
-  return [abs != null ? signed2(abs) : null, pct != null ? pctText(pct) : null].filter(Boolean).join(' · ');
-}
-
-/**
- * 宽屏的持仓表。相关的数字放在同一列上下两行，和券商（Schwab 的 Price / Price Chng $ / Price Chng %）一样：
- * 现价 + 涨跌，市值 + 当日盈亏，总成本 + 均价，未实现盈亏 $ + %。涨跌一律涨绿跌红（颜色约定可在设置里换）。
- */
-function HoldingsTable({ s, positions, cash, showAccounts }: { s: AppState; positions: Position[]; cash: number; showAccounts: boolean }) {
-  const lang = getLang();
-  const sum = (f: (p: Position) => number) => positions.reduce((a, p) => a + f(p), 0);
-  const quoted = positions.filter((p) => !p.noQuote);
-  const dayTotal = quoted.length && quoted.every((p) => p.dayPnl != null) ? sum((p) => p.dayPnl ?? 0) : null;
-  const mvTotal = sum((p) => p.marketValue);
-  const costTotal = sum((p) => p.cost);
-  const unreal = sum((p) => p.totalPnl);
-  const total = mvTotal + cash;
-  const dayBase = mvTotal - (dayTotal ?? 0);
-  return (
-    <div className="htable-wrap">
-      <table className="htable">
-        <thead>
-          <tr>
-            <th scope="col">{t('ht.instrument')}</th>
-            <th scope="col" className="num">{t('ht.position')}</th>
-            <th scope="col" className="num">{t('ht.last')}<span className="s">{t('ht.lastSub')}</span></th>
-            <th scope="col" className="num">{t('ht.mv')}<span className="s">{t('ht.daily')}</span></th>
-            <th scope="col" className="num">{t('ht.costBasis')}<span className="s">{t('ht.avg')}</span></th>
-            <th scope="col" className="num">{t('ht.unrealized')}<span className="s">{t('ht.unrealSub')}</span></th>
-            <th scope="col" className="num">{t('th.weight')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {positions.map((p) => {
-            const sub = p.noQuote
-              ? <ValuedNote at={p.valuedAt} />
-              : [nameIn(p.theme, lang), p.priceSource !== 'quote' ? priceNote(p) : '', showAccounts && p.accounts?.length ? p.accounts.map((a) => accountName(a, lang)).join(' + ') : '']
-                  .filter(Boolean)
-                  .join(' · ');
-            return (
-              <tr key={p.symbol}>
-                <th scope="row">
-                  <span className="sym" title={p.noQuote ? label(p) : p.name}>{p.noQuote ? label(p) : <QuoteLink s={s} symbol={p.symbol} />}</span>
-                  <span className="sub">{sub}</span>
-                </th>
-                <td className="num"><span className="m">{qtyText(p.qty)}</span><span className="s">&nbsp;</span></td>
-                <Two main={n2(p.price)} sub={chg(p.dayChange, p.dayPct)} subTone={toneOf(p.dayPct)} />
-                <Two main={n2(p.marketValue)} sub={p.dayPnl != null ? signed2(p.dayPnl) : '—'} subTone={toneOf(p.dayPnl)} />
-                <Two main={n2(p.cost)} sub={n2(p.costBasis)} subTone="muted" />
-                <Two main={signed2(p.totalPnl)} mainTone={toneOf(p.totalPnl)} sub={p.totalPct != null ? pctText(p.totalPct) : '—'} subTone={toneOf(p.totalPct)} />
-                <td className="num"><span className="m">{p.weight}%</span><span className="s">&nbsp;</span></td>
-              </tr>
-            );
-          })}
-        </tbody>
-        <tfoot>
-          {cash > 0 ? (
-            <tr>
-              <th scope="row">{t('common.cash')}</th>
-              <td colSpan={2} />
-              <td className="num">{n2(cash)}</td>
-              <td colSpan={2} />
-              <td className="num">{total ? ((cash / total) * 100).toFixed(1) : '0'}%</td>
-            </tr>
-          ) : null}
-          <tr className="total">
-            <th scope="row">{t('ht.total')}</th>
-            <td colSpan={2} />
-            <Two main={n2(total)} sub={dayTotal != null ? chg(dayTotal, dayBase > 0 ? (dayTotal / dayBase) * 100 : null) : '—'} subTone={toneOf(dayTotal)} />
-            <Two main={n2(costTotal)} sub="" />
-            <Two main={signed2(unreal)} mainTone={toneOf(unreal)} sub={costTotal > 0 ? pctText((unreal / costTotal) * 100) : '—'} subTone={toneOf(unreal)} />
-            <td />
-          </tr>
-        </tfoot>
-      </table>
-    </div>
-  );
-}
-
-function PositionCard({ p, weightLabel, showAccounts }: { p: Position; weightLabel: string; showAccounts: boolean }) {
-  const range = p.high52 && p.low52 && p.high52 > p.low52 ? ((p.price - p.low52) / (p.high52 - p.low52)) * 100 : null;
-  return (
-    <Card>
-      <div className="card-head" style={{ alignItems: 'flex-start' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-          <span style={{ fontSize: 17, fontWeight: 700, overflowWrap: 'anywhere' }}>{label(p)}</span>
-          <span className="label">
-            {p.noQuote ? <ValuedNote at={p.valuedAt} /> : nameIn(p.theme, getLang())} · {weightLabel} {p.weight}%
-            {showAccounts && p.accounts?.length ? ` · ${p.accounts.map((a) => accountName(a, getLang())).join(' + ')}` : ''}
-          </span>
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'flex-end', flexShrink: 0 }}>
-          <span style={{ fontSize: 17, fontWeight: 700 }}>${n2(p.price)}</span>
-          <span style={{ fontSize: 13, fontWeight: 600 }} className={toneOf(p.dayPct) || 'muted'}>
-            {p.dayPct != null ? chg(p.dayChange, p.dayPct) : priceNote(p) || '—'}
-          </span>
-        </div>
-      </div>
-      <div className="tiles" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', fontSize: 13 }}>
-        <div className="pair">
-          <span className="label">{t('ht.mv')}</span>
-          <span>{usd(p.marketValue, 2)}</span>
-          <span className={toneOf(p.dayPnl) || 'muted'}>{p.dayPnl != null ? `${t('common.today')} ${signed2(p.dayPnl)}` : '—'}</span>
-        </div>
-        <div className="pair">
-          <span className="label">{t('ht.costBasis')}</span>
-          <span>{usd(p.cost, 2)}</span>
-          <span className="muted">{t('hold.sharesAt', { q: qtyText(p.qty), c: n2(p.costBasis) })}</span>
-        </div>
-        <div className="pair">
-          <span className="label">{t('ht.unrealized')}</span>
-          <span className={toneOf(p.totalPnl)} style={{ fontWeight: 600 }}>{signed2(p.totalPnl)}</span>
-          <span className={toneOf(p.totalPct)}>{p.totalPct != null ? pctText(p.totalPct) : '—'}</span>
-        </div>
-      </div>
-      {range != null ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-          <div className="bar" style={{ height: 4 }} role="img" aria-label={t('hold.rangeAria', { n: Math.round(range) })}>
-            <b style={{ left: `calc(${Math.max(0, Math.min(100, range))}% - 6px)`, top: -4, width: 12, height: 12, borderRadius: 6 }} />
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }} className="muted">
-            <span>{t('hold.low52', { v: num(p.low52!) })}</span>
-            <span>{t('hold.high52', { v: num(p.high52!) })}</span>
-          </div>
-        </div>
-      ) : null}
-    </Card>
-  );
-}
-
-export function Holdings({ s, d }: { s: AppState; d: Derived }) {
-  const { view } = d;
-  if (!view.positions.length && !view.cash) return <HoldingsEditor s={s} />;
-  const alloc = allocation(view);
-  const overN = d.over.length;
-  const multi = d.accounts.length > 1;
-  const split = multi && s.settings.accountView === 'split';
-
-  return (
-    <>
-      <header className="page-head">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span className="title">{t('nav.holdings')}</span>
-          <span className="label">
-            {t('hold.count', { n: view.positions.length })}
-            {multi ? t('hold.accountsN', { n: d.accounts.length }) : ''}
-            {t('hold.priceSrc', { s: d.hasQuotes ? t('hold.srcQuotes') : t('hold.srcNone') })}
-          </span>
-          {s.settings.feedUrl && s.feedStatus?.ok ? (
-            <span className="label">
-              {t('feed.inUse', { s: s.feedStatus.source ? t('feed.okSource', { s: s.feedStatus.source }) : '', t: timeLabel(s.feedStatus.at) })}
-            </span>
-          ) : null}
-        </div>
-        <a className="btn" href="#/holdings/edit">
-          {t('hold.edit')}
-        </a>
-      </header>
-
-      {multi ? (
-        <div className="seg" role="group" aria-label={t('hold.viewAria')} style={{ margin: '0 6px' }}>
-          <button className={!split ? 'on' : ''} aria-pressed={!split} onClick={() => updateSettings({ accountView: 'merged' })}>
-            {t('hold.merged')}
-          </button>
-          <button className={split ? 'on' : ''} aria-pressed={split} onClick={() => updateSettings({ accountView: 'split' })}>
-            {t('hold.split')}
-          </button>
-        </div>
-      ) : null}
-
-      <Card>
-        <div className="tiles" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span className="label">{t('common.totalValue')}</span>
-            <span className="mid" style={{ fontSize: 19 }}>{usd(view.totalValue, 2)}</span>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span className="label">{t('ht.daily')}</span>
-            <span className="mid" style={{ fontSize: 19 }}><Money v={view.dayPnl} digits={2} /></span>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span className="label">{t('ht.unrealized')}</span>
-            <span className="mid" style={{ fontSize: 19 }}><Money v={view.totalPnl} digits={2} /></span>
-          </div>
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <span className="label">
-            {t('hold.alloc')}
-            {multi ? t('hold.allocAll') : ''}
-          </span>
-          <div className="stack" style={{ height: 12 }} aria-hidden="true">
-            {alloc.map((a, i) => (
-              <div key={a.label} style={{ flex: a.w, background: PALETTE[i % PALETTE.length] }} />
-            ))}
-          </div>
-          <div className="legend">
-            {alloc.map((a, i) => (
-              <span key={a.label}>
-                <i style={{ background: PALETTE[i % PALETTE.length] }} />
-                {a.label} {a.w}%
-              </span>
-            ))}
-          </div>
-        </div>
-      </Card>
-
-      <div className="desktop-only col">
-        {split ? (
-          d.byAccount.map(({ name, view: av }) => (
-            <Card key={name}>
-              <div className="acct-head">
-                <span style={{ fontWeight: 700 }}>{accountName(name, getLang())}</span>
-                <span className="label">
-                  {t('hold.acctLine', {
-                    v: usd(av.totalValue, 2),
-                    p: view.totalValue ? ((av.totalValue / view.totalValue) * 100).toFixed(1) : '0',
-                    c: usd(av.cash, 2),
-                  })}
-                </span>
-              </div>
-              <HoldingsTable s={s} positions={av.positions} cash={av.cash} showAccounts={false} />
-            </Card>
-          ))
-        ) : (
-          <Card>
-            <HoldingsTable s={s} positions={view.positions} cash={view.cash} showAccounts={multi} />
-          </Card>
-        )}
-      </div>
-
-      <div className="grid2">
-        <div className="col mobile-only">
-          {split
-            ? d.byAccount.map(({ name, view: av }) => (
-                <div key={name} className="col">
-                  <div className="acct-head">
-                    <span style={{ fontWeight: 700 }}>{accountName(name, getLang())}</span>
-                    <span className="label">
-                      {t('hold.acctLine', {
-                        v: usd(av.totalValue),
-                        p: view.totalValue ? ((av.totalValue / view.totalValue) * 100).toFixed(1) : '0',
-                        c: usd(av.cash),
-                      })}
-                    </span>
-                  </div>
-                  {av.positions.map((p) => (
-                    <PositionCard key={name + p.symbol} p={p} weightLabel={t('hold.ofAccount')} showAccounts={false} />
-                  ))}
-                </div>
-              ))
-            : view.positions.map((p) => <PositionCard key={p.symbol} p={p} weightLabel={t('th.weight')} showAccounts={multi} />)}
-        </div>
-        <div className="col">
-          <Card>
-            <div className="card-head">
-              <h2>{t('hold.conc')}</h2>
-              <span className="label" style={{ color: overN ? 'var(--warn-text)' : undefined, fontWeight: 600 }}>
-                {t('hold.concCount', { o: overN, k: d.concentration.length - overN })}
-              </span>
-            </div>
-            {d.concentration.map((c) => (
-              <ConcRow key={c.type + c.label} c={c} />
-            ))}
-            <span className="label">
-              {multi ? t('hold.concMulti') : ''}
-              {t('hold.concNote')}
-            </span>
-          </Card>
-          <WatchlistCard s={s} d={d} />
-          <div className="notice">
-            {t('ht.note')}
-            {view.positions.some((p) => p.noQuote) ? <> {t('ht.noteNoQuote')}</> : null}
-          </div>
-        </div>
-      </div>
-    </>
   );
 }
 
@@ -704,11 +382,9 @@ function ImportDialog({
   const hasReal = !wasSample && current.holdings.length > 0;
   const [mode, setMode] = useState<ImportMode>('add');
   const [account, setAccount] = useState(defaultAccount);
-  const [view, setView] = useState(accountView);
   const name = account.trim();
 
   const preview = name ? applyImport(current, pending, { mode, account: name, wasSample }) : null;
-  const resultAccounts = preview ? accountNames(preview.holdings, preview.cash) : [];
   const updatesExisting = hasReal && mode === 'add' && existing.includes(name) && current.holdings.some((h) => accountOf(h) === name);
   // 只有粘贴进当前账户时才按代码合并；CSV 是整个账户的快照，直接替换这个账户
   const applied = preview && pending.source === 'paste' && hasReal && mode === 'add' && updatesExisting
@@ -754,29 +430,8 @@ function ImportDialog({
         </fieldset>
       ) : null}
 
-      {resultAccounts.length > 1 ? (
-        <fieldset className="choice">
-          <legend>{t('dlg.viewQ', { n: resultAccounts.length })}</legend>
-          <label>
-            <input type="radio" name="view" checked={view === 'merged'} onChange={() => setView('merged')} />
-            <span>
-              {t('hold.merged')}
-              <em>{t('dlg.mergedDesc')}</em>
-            </span>
-          </label>
-          <label>
-            <input type="radio" name="view" checked={view === 'split'} onChange={() => setView('split')} />
-            <span>
-              {t('hold.split')}
-              <em>{t('dlg.splitDesc')}</em>
-            </span>
-          </label>
-          <span className="label">{t('dlg.riskNote')}</span>
-        </fieldset>
-      ) : null}
-
       <div className="row">
-        <button className="btn primary" disabled={!applied} onClick={() => applied && onConfirm(applied, name, resultAccounts.length > 1 ? view : undefined)}>
+        <button className="btn primary" disabled={!applied} onClick={() => applied && onConfirm(applied, name, undefined)}>
           {t('dlg.confirm')}
         </button>
         <button className="btn" onClick={onCancel}>

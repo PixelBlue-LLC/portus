@@ -11,8 +11,8 @@ export type AlertRule =
   | { id: string; type: 'day_move'; symbol?: string; value: number }
   /** 相对成本亏损 ≥ value%；不填 symbol = 任意一只持仓 */
   | { id: string; type: 'loss_from_cost'; symbol?: string; value: number }
-  /** 某只持仓占总资产 > value% */
-  | { id: string; type: 'weight_above'; symbol: string; value: number }
+  /** 某只持仓占总资产 > value%；viaEtf = 把经 ETF 间接持有的部分也算进去 */
+  | { id: string; type: 'weight_above'; symbol: string; value: number; viaEtf?: boolean }
   /** 某个行业（或「任意行业」）占总资产 > value% */
   | { id: string; type: 'sector_above'; sector?: string; value: number };
 
@@ -52,6 +52,10 @@ export function describeAlert(rule: AlertRule, lang: Lang = 'zh'): string {
       return zh ? `${who} 比成本亏损超过 ${rule.value}%` : `${who} is down more than ${rule.value}% from cost`;
     }
     case 'weight_above':
+      if (rule.viaEtf)
+        return zh
+          ? `${rule.symbol} 占总资产超过 ${rule.value}%（含经 ETF 间接持有）`
+          : `${rule.symbol} is more than ${rule.value}% of the portfolio (including through ETFs)`;
       return zh ? `${rule.symbol} 占总资产超过 ${rule.value}%` : `${rule.symbol} is more than ${rule.value}% of the portfolio`;
     case 'sector_above': {
       const s = rule.sector ? nameIn(rule.sector, lang) : zh ? '任意行业' : 'Any sector';
@@ -71,7 +75,17 @@ export function alertSymbols(rules: AlertRule[]): string[] {
  * 逐条判断。价格优先用行情；没持有也没行情的代码跳过（不会误报）。
  * 结果按规则顺序排列，一条「任意持仓」规则可能触发多次。
  */
-export function evaluateAlerts(rules: AlertRule[], view: PortfolioView, quotes: Record<string, Quote>, lang: Lang = 'zh'): AlertHit[] {
+/**
+ * exposure：代码 → 直接持有 + 经 ETF 间接持有的市值（etfOverlap 算的），
+ * 只给 viaEtf 的占比规则用；不给就按直接持仓算。
+ */
+export function evaluateAlerts(
+  rules: AlertRule[],
+  view: PortfolioView,
+  quotes: Record<string, Quote>,
+  lang: Lang = 'zh',
+  exposure?: Record<string, number>,
+): AlertHit[] {
   const zh = lang === 'zh';
   const pos = new Map(view.positions.map((p) => [p.symbol, p]));
   const priceOf = (sym: string): number | null => {
@@ -127,10 +141,15 @@ export function evaluateAlerts(rules: AlertRule[], view: PortfolioView, quotes: 
       case 'weight_above': {
         const sym = rule.symbol.toUpperCase();
         const p = pos.get(sym);
-        if (!p || !view.totalValue) break;
-        const pct = r1((p.marketValue / view.totalValue) * 100);
+        if (!view.totalValue) break;
+        const value = rule.viaEtf && exposure?.[sym] != null ? exposure[sym]! : p?.marketValue;
+        if (value == null) break;
+        const pct = r1((value / view.totalValue) * 100);
         if (pct > rule.value) {
-          const text = zh ? `${sym} 占总资产 ${pct}%，超过你设的 ${rule.value}%` : `${sym} is ${pct}% of the portfolio, above your ${rule.value}% limit`;
+          const via = rule.viaEtf && exposure?.[sym] != null;
+          const text = zh
+            ? `${sym} 占总资产 ${pct}%${via ? '（含经 ETF 间接持有）' : ''}，超过你设的 ${rule.value}%`
+            : `${sym} is ${pct}% of the portfolio${via ? ' including through ETFs' : ''}, above your ${rule.value}% limit`;
           hits.push({ id: rule.id, type: rule.type, subject: sym, actual: pct, value: rule.value, text });
         }
         break;

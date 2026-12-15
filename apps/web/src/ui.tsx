@@ -78,7 +78,7 @@ export function HeatGrid({ sectors, limit = 6 }: { sectors: SectorPerf[]; limit?
         return (
           <a
             key={s.symbol}
-            href={`#/market/${s.symbol}`}
+            href={`#/analysis/market/${s.symbol}`}
             title={t('heat.open')}
             style={{ background: `color-mix(in srgb, ${base} ${Math.round(a * 100)}%, var(--card))`, color: strong ? '#fff' : 'var(--ink)', textDecoration: 'none' }}
           >

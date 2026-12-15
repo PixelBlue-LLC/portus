@@ -61,7 +61,7 @@ export function Market({ s, d }: { s: AppState; d: Derived }) {
 
   const sectors = d.sectors;
   // 从「今天」页点板块色块进来时是 #/market/XLE，直接展开那一个
-  const initialSector = /^#\/market\/([A-Z.]+)/.exec(location.hash)?.[1];
+  const initialSector = /^#\/(?:analysis\/)?market\/([A-Z.]+)/.exec(location.hash)?.[1];
   const best = sectors[0];
   const worst = sectors.at(-1);
   const summary = d.labels.allDown

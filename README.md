@@ -6,22 +6,26 @@ An open-source, local-first dashboard for all your brokerage accounts. Import ea
 
 > **Not investment advice.** Portus is a research tool. It does not connect to brokers, place orders, or give buy/sell recommendations or signals. It only calculates facts and checks rules you set yourself.
 
-![Today page with sample data](docs/screenshots/today.png)
+![Portfolio page with sample data](docs/screenshots/portfolio.png)
 
 ## What it does
 
-- **Today**: one-line summary of the day, where gains and losses came from, risk score, concentration breaches, your triggered alerts and the next 7 days of events.
-- **Holdings**: every account combined (or split by account), with the same columns as your broker: price and change, market value and daily P&L, cost and average price, unrealized P&L. Paste the positions table from your broker's website or import a CSV; bonds and options without a ticker are kept at their market value. Concentration rules use thresholds you set, and a watch list tracks stocks you don't own yet against your own target prices.
-- **Exposure**: ETF look-through (how much NVDA you really own once SPY and QQQ are broken down) and a correlation matrix of your holdings, plus any symbol you want to compare.
-- **Market**: index and sector ETF moves; tap one to see which of its top holdings drove the move. News is grouped by holding, largest first. In the Chinese interface, headlines and summaries are machine-translated with your own Anthropic key.
-- **Calendar**: earnings dates for your holdings, Fed decisions, CPI, jobs reports and market holidays. Export to Apple Calendar, Google Calendar or Outlook (.ics).
-- **Plans**: your own alerts (a price level, a daily move, a position or sector weight) and a log of tranche plans and limit orders, compared with what actually filled.
-- **Options**: import an option chain exported from your broker to see at-the-money IV, expected move, max pain, put/call ratio, skew and gamma exposure, plus a pre-trade checklist you fill in yourself.
-- **Ask AI**: questions about your portfolio, answered from the day's data. The AI explains facts only; responses containing buy/sell language are blocked.
+Three pages, plus a tools menu (⌘K / Ctrl K) that jumps to everything:
 
-| ETF look-through and correlation | Calendar | Plans |
-| --- | --- | --- |
-| ![Exposure page](docs/screenshots/exposure.png) | ![Calendar page](docs/screenshots/calendar.png) | ![Plans page](docs/screenshots/plans.png) |
+- **Portfolio**: total value across all accounts (or one account), today's P&L, and a trend line built from a daily snapshot kept in your browser. Below it, every holding with its share of the total; open a row for the per-account breakdown, price and change, cost and average price, unrealized P&L, and a concentration limit you set (counting what you hold through ETFs). Turn on **Merge ETF overlap** to count the NVDA inside your QQQ under NVDA. Paste the positions table from your broker's website or import a CSV; bonds and options without a ticker are kept at their market value.
+- **Analysis**:
+  - **Money flow**: where each account's money sits, with ETF overlap merged.
+  - **ETF look-through**: how much of each company you really own once SPY and QQQ are broken down.
+  - **Risk**: concentration rules with thresholds you set, a score breakdown and theme mix.
+  - **Correlation**: a heatmap of your holdings, plus any symbol you want to compare.
+  - **Market**: index and sector ETF moves and which top holdings drove them; news grouped by holding (machine-translated with your own Anthropic key in the Chinese interface).
+  - **Options**: import a chain from your broker for IV, expected move, max pain, put/call, skew and gamma exposure.
+- **Activity**: triggered alerts, a daily brief, upcoming events and your notes in one stream; tabs for alerts and the watch list, tranche plans and order records, the calendar (earnings, Fed, CPI, jobs, holidays, .ics export) and your own notes.
+- **Ask AI** (in Tools): questions about your portfolio, answered from the day's data. The AI explains facts only; responses containing buy/sell language are blocked.
+
+| Money flow | Activity |
+| --- | --- |
+| ![Money flow](docs/screenshots/flow.png) | ![Activity](docs/screenshots/activity.png) |
 
 _Screenshots use the built-in fictional sample portfolio._
 
@@ -64,7 +68,7 @@ apps/web        React + Vite static web app (GitHub Pages). Chinese and English 
 
 ## Privacy
 
-Holdings, alerts, plans, imported option chains, settings and API keys live in your browser's local storage. Nothing is sent to us, and there are no analytics or cookies. Export a backup from Settings before clearing your browser data.
+Holdings, alerts, plans, daily total-value snapshots, notes, imported option chains, settings and API keys live in your browser's local storage. Nothing is sent to us, and there are no analytics or cookies. Export a backup from Settings before clearing your browser data.
 
 ## License
 
@@ -82,14 +86,18 @@ Holdings, alerts, plans, imported option chains, settings and API keys live in y
 
 ### 功能
 
-- **今天**：一句话总结、涨跌来自哪里、风险分、集中度超标、你设的提醒有没有触发、未来 7 天的事件。
-- **持仓**：多个账户合并看（也能按账户分开），列和券商一样：现价和涨跌、市值和当日盈亏、总成本和均价、未实现盈亏。可以直接粘贴券商网页上的持仓表或导入 CSV，债券、期权这类没有代码的按市值保存。集中度规则的阈值由你定；「观望」列表记录还没买的股票，对照你自己设的目标价。
-- **穿透**：把 ETF 拆开算真实持有（持有 SPY、QQQ 等于间接持有多少 NVDA），以及持仓之间、和你想对比的代码之间的相关性。
-- **市场**：指数和板块 ETF 的涨跌，点开能看到是哪几只成分股带动的；新闻按持仓分组、仓位大的在前；中文界面下用你自己的 Anthropic key 把标题和摘要翻成中文。
-- **日历**：持仓的财报日、美联储议息、CPI、非农和美股休市，可以导出 .ics 加进 Apple、Google 或 Outlook 日历。
-- **计划**：你自己设的提醒（价格、单日涨跌、单只或行业占比），以及分批计划和挂单记录，和实际成交对照。
-- **期权**：导入券商导出的期权链，看平值隐含波动率、预期波动、最大痛点、Put/Call 比、偏斜和 Gamma 敞口；还有一份自己填写的交易前检查清单。
-- **问 AI**：用当天的数据回答关于你持仓的问题。AI 只解释事实，带买卖措辞的回答会被拦下。
+三个页面，加一个「工具」菜单（⌘K / Ctrl K）直达所有功能：
+
+- **资产**：全部账户（或单个账户）的总资产、今日盈亏，以及按每天在浏览器里记下的快照画出的走势。下面是每个持仓的占比；点开一行看各账户明细、现价和涨跌、成本和均价、未实现盈亏，还能设一个集中度上限（把经 ETF 间接持有的也算进去）。打开「合并 ETF 重叠」，QQQ 里的 NVDA 就算到 NVDA 名下。可以直接粘贴券商网页上的持仓表或导入 CSV，债券、期权这类没有代码的按市值保存。
+- **分析**：
+  - **资金流向**：每个账户的钱落在哪些持仓上（ETF 重叠已合并）。
+  - **穿透明细**：把 SPY、QQQ 拆开后真实持有每家公司多少。
+  - **风险**：你自己定阈值的集中度规则、评分分解、主题分布。
+  - **相关性**：持仓之间的热力图，也可以加任意代码对比。
+  - **市场**：指数和板块 ETF 的涨跌和带动的成分股；新闻按持仓分组（中文界面用你自己的 Anthropic key 翻译）。
+  - **期权**：导入券商的期权链，看隐含波动率、预期波动、最大痛点、Put/Call 比、偏斜和 Gamma 敞口。
+- **动态**：触发的提醒、每日简报、接下来的事件和你的笔记排成一列；分页看提醒与自选、分批计划和挂单记录、日历（财报、议息、CPI、非农、休市，可导出 .ics）和我的记录。
+- **问 AI**（在「工具」里）：用当天的数据回答关于你持仓的问题。AI 只解释事实，带买卖措辞的回答会被拦下。
 
 ### 数据来源
 
@@ -99,4 +107,4 @@ Holdings, alerts, plans, imported option chains, settings and API keys live in y
 
 ### 隐私
 
-持仓、提醒、计划、导入的期权链、设置和 key 都只存在浏览器本地，不发给我们，没有统计和 cookie。清除浏览器数据前，请先在设置里导出备份。
+持仓、提醒、计划、每天的总资产快照、笔记、导入的期权链、设置和 key 都只存在浏览器本地，不发给我们，没有统计和 cookie。清除浏览器数据前，请先在设置里导出备份。

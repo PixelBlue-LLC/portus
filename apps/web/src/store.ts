@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { LangPref } from './i18n';
 import { t } from './i18n';
-import { DEFAULT_ACCOUNT, DEFAULT_RULES, type WatchItem, type AlertRule, type CashByAccount, type ConcentrationRule, type DailyBar, type Holding, type NewsItem, type OptionContract, type Plan, type Quote, type SectorPerf } from 'portus-core';
+import { DEFAULT_ACCOUNT, DEFAULT_RULES, type Snapshot, type WatchItem, type AlertRule, type CashByAccount, type ConcentrationRule, type DailyBar, type Holding, type NewsItem, type OptionContract, type Plan, type Quote, type SectorPerf } from 'portus-core';
 
 export type ThemePref = 'system' | 'light' | 'dark';
 
@@ -31,6 +31,17 @@ export interface Settings {
   feedUrl: string;
   /** 刷新时顺便从数据接口读持仓 */
   feedOnRefresh: boolean;
+  /** 页面上的金额显示成 •••• */
+  hideAmounts: boolean;
+  /** 资产页：把 ETF 里和直接持仓重叠的部分合到股票名下 */
+  mergeEtf: boolean;
+}
+
+export interface Note {
+  id: string;
+  /** ISO 时间 */
+  at: string;
+  text: string;
 }
 
 export interface MarketCache {
@@ -95,6 +106,10 @@ export interface AppState {
   corrOff?: string[];
   /** 观望列表：没持有、但在看的股票 */
   watchlist?: WatchItem[];
+  /** 每天一条总资产快照（core 的 recordSnapshot），用来画走势 */
+  snapshots?: Snapshot[];
+  /** 自己写的投资笔记 */
+  notes?: Note[];
 }
 
 
@@ -151,6 +166,8 @@ export const DEFAULT_SETTINGS: Settings = {
   quoteSite: 'yahoo',
   feedUrl: '',
   feedOnRefresh: true,
+  hideAmounts: false,
+  mergeEtf: false,
 };
 
 const EMPTY_MARKET: MarketCache = { quotes: {}, sectors: [], news: [], earnings: {}, industries: {}, errors: [] };
@@ -243,10 +260,10 @@ export function useAppState(): AppState {
 
 /** 导出备份：持仓、现金、设置、提醒、计划（可选是否带 key） */
 export function exportBackup(includeKeys: boolean): string {
-  const { holdings, cashByAccount, settings, checklist, alerts, plans, etfCustom, candidates, watchlist } = state;
+  const { holdings, cashByAccount, settings, checklist, alerts, plans, etfCustom, candidates, watchlist, snapshots, notes } = state;
   const s = includeKeys ? settings : { ...settings, finnhubKey: '', anthropicKey: '', twelveDataKey: '' };
   return JSON.stringify(
-    { app: 'portus', version: 3, exportedAt: new Date().toISOString(), holdings, cashByAccount, settings: s, checklist, alerts, plans, etfCustom, candidates, watchlist },
+    { app: 'portus', version: 3, exportedAt: new Date().toISOString(), holdings, cashByAccount, settings: s, checklist, alerts, plans, etfCustom, candidates, watchlist, snapshots, notes },
     null,
     2,
   );
@@ -271,6 +288,8 @@ export function importBackup(text: string): void {
     etfCustom: data.etfCustom ?? s.etfCustom,
     candidates: data.candidates ?? s.candidates,
     watchlist: data.watchlist ?? s.watchlist,
+    snapshots: data.snapshots ?? s.snapshots,
+    notes: data.notes ?? s.notes,
     market: EMPTY_MARKET,
     attribution: undefined,
     isSample: false,
@@ -283,7 +302,7 @@ const isSampleItem = (x: { id: string }) => x.id.startsWith('sample-');
 export function loadSample() {
   setState((s) => ({
     holdings: SAMPLE.holdings,
-    cashByAccount: { [DEFAULT_ACCOUNT]: SAMPLE.cash },
+    cashByAccount: { [SAMPLE_BROKERAGE]: SAMPLE.cash },
     isSample: true,
     attribution: undefined,
     chat: [],
@@ -318,6 +337,10 @@ export function clearAll() {
   for (const l of listeners) l();
 }
 
+/** 示例的两个账户（虚构）：一个普通证券账户、一个退休账户，用来演示多账户和 ETF 重叠 */
+const SAMPLE_BROKERAGE = 'Brokerage';
+const SAMPLE_IRA = 'Roth IRA';
+
 /** 示例持仓：虚构数据，方便第一次打开时看效果 */
 export const SAMPLE: { holdings: Holding[]; cash: number; alerts: AlertRule[]; plans: Plan[] } = {
   alerts: [
@@ -339,11 +362,11 @@ export const SAMPLE: { holdings: Holding[]; cash: number; alerts: AlertRule[]; p
   ],
   // 示例没有行情 key 时也要能算市值，所以带了虚构的现价
   holdings: [
-    { symbol: 'NVDA', qty: 30, costBasis: 92, manualPrice: 184 },
-    { symbol: 'AAPL', qty: 20, costBasis: 150, manualPrice: 228 },
-    { symbol: 'MSFT', qty: 8, costBasis: 320, manualPrice: 415 },
-    { symbol: 'VOO', qty: 6, costBasis: 410, manualPrice: 560 },
-    { symbol: 'JNJ', qty: 15, costBasis: 158, manualPrice: 151 },
+    { symbol: 'NVDA', qty: 30, costBasis: 92, manualPrice: 184, account: SAMPLE_BROKERAGE },
+    { symbol: 'AAPL', qty: 20, costBasis: 150, manualPrice: 228, account: SAMPLE_BROKERAGE },
+    { symbol: 'MSFT', qty: 8, costBasis: 320, manualPrice: 415, account: SAMPLE_BROKERAGE },
+    { symbol: 'VOO', qty: 6, costBasis: 410, manualPrice: 560, account: SAMPLE_IRA },
+    { symbol: 'JNJ', qty: 15, costBasis: 158, manualPrice: 151, account: SAMPLE_BROKERAGE },
   ],
   cash: 1800,
 };

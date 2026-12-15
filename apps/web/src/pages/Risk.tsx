@@ -50,7 +50,7 @@ function isEtfSymbol(sym: string, s: AppState, d: Derived): boolean {
   return d.view.positions.some((p) => p.symbol === sym && p.sector === '宽基指数');
 }
 
-function LookThroughCard({ s, d }: { s: AppState; d: Derived }) {
+export function LookThroughCard({ s, d }: { s: AppState; d: Derived }) {
   const lang = getLang();
   const lt = useMemo(
     () => lookThrough(d.view.positions, d.view.totalValue, s.etfCustom, (sym) => isEtfSymbol(sym, s, d), s.market.quotes),
@@ -198,7 +198,7 @@ function corrColor(v: number | null): { background: string; color: string } {
 
 type CorrOrder = 'weight' | 'cluster';
 
-function CorrelationCard({ s, d }: { s: AppState; d: Derived }) {
+export function CorrelationCard({ s, d }: { s: AppState; d: Derived }) {
   const lang = getLang();
   const [progress, setProgress] = useState('');
   const [cand, setCand] = useState('');

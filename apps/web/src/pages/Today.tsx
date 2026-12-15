@@ -1,179 +1,16 @@
 import { useState } from 'react';
-import { attributionFallback, riskBandName } from 'portus-core';
+import { attributionFallback } from 'portus-core';
 import { runAttribution } from '../actions';
 import type { Derived } from '../derived';
-import { ageMinutes, signedPct, signedUsd, timeLabel, usd } from '../format';
-import { getLang, t } from '../i18n';
+import { timeLabel } from '../format';
+import { t } from '../i18n';
 import { loadSample, setState, type AppState } from '../store';
 import { EventLine, upcomingEvents } from './Calendar';
 import { overdueTranches, staleDayOrders, watchStatus } from 'portus-core';
 import { todayLocal } from '../actions';
-import { Card, ConcRow, HeatGrid, Money, Pct, Tile, tone } from '../ui';
+import { Card } from '../ui';
 
-export function Today({ s, d }: { s: AppState; d: Derived }) {
-  const { view } = d;
-  if (!view.positions.length) return <Welcome />;
-
-  const losing = (view.dayPnl ?? 0) < 0;
-  const movers = view.positions
-    .filter((p) => p.dayPnl != null && (losing ? p.dayPnl < 0 : p.dayPnl > 0))
-    .sort((a, b) => Math.abs(b.dayPnl!) - Math.abs(a.dayPnl!));
-  const top3 = movers.slice(0, 3);
-  const rest = movers.slice(3).reduce((sum, p) => sum + Math.abs(p.dayPnl!), 0);
-  const stale = (ageMinutes(s.market.fetchedAt) ?? 0) > 24 * 60;
-
-  return (
-    <>
-      <header className="page-head">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span className="title">{t('nav.today')}</span>
-          {!s.settings.finnhubKey ? <span className="label">{t('today.manualPrices')}</span> : null}
-        </div>
-        <div className="row" style={{ flexWrap: 'nowrap' }}>
-          <a className="btn mobile-only" href="#/settings">
-            {t('nav.settings')}
-          </a>
-        </div>
-      </header>
-
-      {stale ? <div className="banner bad">{t('today.stale', { t: timeLabel(s.market.fetchedAt) })}</div> : null}
-      {s.market.errors.length ? <div className="banner bad">{s.market.errors.join(t('common.sep'))}</div> : null}
-
-      <NextSteps s={s} />
-      <AlertsSummary s={s} d={d} />
-
-      <section className="sec">
-        <h1 className="headline">{d.headline}</h1>
-        {d.subline ? <p className="lead">{d.subline}</p> : null}
-      </section>
-
-      <Card>
-        <span className="label">{t('common.totalValue')}</span>
-        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-          <span className="big">{usd(view.totalValue, 2)}</span>
-          <span style={{ fontSize: 15, fontWeight: 600 }}>
-            {view.dayPnl != null ? (
-              <span className={tone(view.dayPnl)}>
-                {t('today.dayLine', { usd: signedUsd(view.dayPnl, 2), pct: signedPct((view.dayPnl / (view.totalValue - view.dayPnl)) * 100) })}
-              </span>
-            ) : (
-              <span className="muted">{t('today.needQuotes')}</span>
-            )}
-          </span>
-        </div>
-        {top3.length ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span className="label">{t(losing ? 'today.lossFrom' : 'today.gainFrom')}</span>
-            <div className="stack" aria-hidden="true">
-              {top3.map((p, i) => (
-                <div key={p.symbol} style={{ flex: Math.abs(p.dayPnl!), background: losing ? 'var(--down)' : 'var(--up)', opacity: 1 - i * 0.22 }} />
-              ))}
-              {rest > 0 ? <div style={{ flex: rest, background: 'var(--track)' }} /> : null}
-            </div>
-            <div className="legend">
-              {top3.map((p) => (
-                <span key={p.symbol}>
-                  {p.symbol} {signedUsd(p.dayPnl!)}
-                </span>
-              ))}
-              {rest > 0 ? <span>{t('common.other')} {signedUsd(losing ? -rest : rest)}</span> : null}
-            </div>
-          </div>
-        ) : null}
-      </Card>
-
-      <div className="tiles">
-        <Tile label={t('tile.risk')} value={<>{d.risk.score}<span className="label" style={{ fontWeight: 400 }}> / 100 {riskBandName(d.risk.band, getLang())}</span></>}>
-          <div className="bar">
-            <i style={{ width: `${d.risk.score}%` }} />
-          </div>
-        </Tile>
-        <Tile label={t('common.cash')} value={`${view.totalValue ? ((view.cash / view.totalValue) * 100).toFixed(1) : '0'}%`} sub={usd(view.cash)} />
-        <Tile label={t('tile.totalPnl')} value={<Money v={view.totalPnl} />} sub={t('tile.positions', { n: view.positions.length })} />
-        <Tile label={t('tile.over')} value={t('tile.items', { n: d.over.length })} sub={t('tile.rules', { n: d.concentration.length })} />
-      </div>
-
-      <UpcomingCard s={s} />
-
-      <div className="grid2">
-        <div className="col">
-          <Card>
-            <div className="card-head">
-              <h2>{t('today.riskFirst')}</h2>
-              <span className="label" style={{ color: d.over.length ? 'var(--warn-text)' : undefined, fontWeight: 600 }}>
-                {d.over.length ? t('today.overN', { n: d.over.length }) : t('today.allWithin')}
-              </span>
-            </div>
-            {(d.over.length ? d.over : d.concentration.slice(0, 3)).map((c) => (
-              <ConcRow key={c.type + c.label} c={c} />
-            ))}
-            <a href="#/holdings" style={{ fontSize: 14 }}>
-              {t('today.seeAll')}
-            </a>
-          </Card>
-
-          <Card>
-            <div className="table">
-              <div className="tr head">
-                <span>{t('th.holding')}</span>
-                <span>{t('th.weight')}</span>
-                <span>{t('th.day')}</span>
-                <span>{t('th.dayUsd')}</span>
-              </div>
-              {view.positions.map((p) => (
-                <div className="tr" key={p.symbol}>
-                  <span className="sym">{p.symbol}</span>
-                  <span className="body">{p.weight}%</span>
-                  <span style={{ fontWeight: 600 }}>
-                    <Pct v={p.dayPct} />
-                  </span>
-                  <span>
-                    <Money v={p.dayPnl} />
-                  </span>
-                </div>
-              ))}
-            </div>
-          </Card>
-        </div>
-
-        <div className="col">
-          <Card>
-            <h2>{t('today.what')}</h2>
-            <Attribution s={s} d={d} />
-          </Card>
-
-          <Card>
-            <h2>{t('today.watch')}</h2>
-            {d.watch.length ? (
-              <ol className="list">
-                {d.watch.map((w) => (
-                  <li key={w}>{w}</li>
-                ))}
-              </ol>
-            ) : (
-              <p className="muted" style={{ margin: 0, fontSize: 14 }}>{t('today.watchEmpty')}</p>
-            )}
-          </Card>
-
-          <Card>
-            <div className="card-head">
-              <h2>
-                {t('today.sectors')}
-                {d.labels.allDown ? t('today.allDown') : d.labels.allUp ? t('today.allUp') : ''}
-              </h2>
-              <a href="#/market" style={{ fontSize: 13 }}>
-                {d.newsHeld.length ? t('today.newsN', { n: d.newsHeld.length }) : t('today.marketLink')}
-              </a>
-            </div>
-            <HeatGrid sectors={d.sectors} />
-          </Card>
-        </div>
-      </div>
-    </>
-  );
-}
-
-function Attribution({ s, d }: { s: AppState; d: Derived }) {
+export function Attribution({ s, d }: { s: AppState; d: Derived }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const fallback = attributionFallback(d.view, d.sectors, d.lang);
@@ -224,7 +61,7 @@ function Attribution({ s, d }: { s: AppState; d: Derived }) {
   );
 }
 
-function Welcome() {
+export function Welcome() {
   return (
     <>
       <section className="sec" style={{ paddingTop: 24 }}>
@@ -264,7 +101,7 @@ function Welcome() {
 }
 
 /** 有持仓以后的「下一步」：还没接行情、还没设提醒时提示一次，可以关掉 */
-function NextSteps({ s }: { s: AppState }) {
+export function NextSteps({ s }: { s: AppState }) {
   if (s.welcomeDismissed || s.isSample) return null;
   const todo: Array<{ key: string; text: string; href: string; link: string }> = [];
   if (!s.settings.finnhubKey) todo.push({ key: 'k', text: t('next.key'), href: '#/settings', link: t('common.goSettings') });
@@ -290,7 +127,7 @@ function NextSteps({ s }: { s: AppState }) {
 }
 
 /** 触发了的提醒，以及分批计划里需要核对的批次 */
-function AlertsSummary({ s, d }: { s: AppState; d: Derived }) {
+export function AlertsSummary({ s, d }: { s: AppState; d: Derived }) {
   const today = todayLocal();
   const active = s.plans.filter((p) => !p.archived);
   const overdue = active.reduce((n, p) => n + overdueTranches(p, today).length, 0);
@@ -321,7 +158,7 @@ function AlertsSummary({ s, d }: { s: AppState; d: Derived }) {
 }
 
 /** 未来 7 天的事件 */
-function UpcomingCard({ s }: { s: AppState }) {
+export function UpcomingCard({ s }: { s: AppState }) {
   const events = upcomingEvents(s, 7).slice(0, 6);
   if (!events.length) return null;
   return (

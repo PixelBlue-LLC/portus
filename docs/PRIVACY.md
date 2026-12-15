@@ -1,10 +1,10 @@
 # Privacy Notice (template draft)
 
-_Last updated: 2026-12-07. This is a template-based draft and has not been reviewed by a lawyer._
+_Last updated: 2026-12-15. This is a template-based draft and has not been reviewed by a lawyer._
 
 **Short version: we do not collect your data.**
 
-- **Holdings, cash, settings, alerts, tranche plans, your watch list and target prices, imported option chains, checklist notes and API keys** are stored only in your browser's local storage on your device. They are not sent to PixelBlue LLC.
+- **Holdings, cash, settings, alerts, tranche plans, your watch list and target prices, a daily snapshot of your total value (for the trend line), your notes, imported option chains, checklist notes and API keys** are stored only in your browser's local storage on your device. They are not sent to PixelBlue LLC.
 - **Data requests** go directly from your browser to the providers you configure (for example Finnhub for quotes and news, Twelve Data for daily prices, Anthropic for AI). Those providers receive your API key and the symbols or text needed for each request, under their own privacy policies.
 - **Calendar export** (.ics) is generated in your browser and saved as a file on your device.
 - **Automatic refresh**: while the page is open and the US market is open, your browser asks your quote provider for prices at the interval you choose (default every 5 minutes). You can turn this off.
