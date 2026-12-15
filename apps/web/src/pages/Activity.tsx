@@ -77,6 +77,7 @@ function NoteDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
 }
 
 function NoteRow({ n }: { n: Note }) {
+  const [sure, setSure] = useState(false);
   return (
     <article className="event">
       <time dateTime={n.at}>{noteTime(n.at)}</time>
@@ -85,14 +86,20 @@ function NoteRow({ n }: { n: Note }) {
         <p>{n.text}</p>
       </div>
       <div className="acts">
-        <button
-          className="btn small"
-          onClick={() => {
-            if (confirm(t('note.confirmDelete'))) setState((st) => ({ notes: (st.notes ?? []).filter((x) => x.id !== n.id) }));
-          }}
-        >
-          {t('common.delete')}
-        </button>
+        {sure ? (
+          <>
+            <button className="btn small" onClick={() => setSure(false)}>
+              {t('common.cancel')}
+            </button>
+            <button className="btn small primary" onClick={() => setState((st) => ({ notes: (st.notes ?? []).filter((x) => x.id !== n.id) }))}>
+              {t('note.confirmDelete')}
+            </button>
+          </>
+        ) : (
+          <button className="btn small" onClick={() => setSure(true)}>
+            {t('common.delete')}
+          </button>
+        )}
       </div>
     </article>
   );

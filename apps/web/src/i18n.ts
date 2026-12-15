@@ -814,7 +814,7 @@ const M = {
   'note.empty': ['还没有笔记。点右上角「记录想法」写一条。', 'No notes yet. Use “Write a note” to add one.'],
   'note.recent': ['最近的笔记', 'Recent notes'],
   'note.all': ['全部 {n} 条笔记', 'All {n} notes'],
-  'note.confirmDelete': ['删除这条笔记？', 'Delete this note?'],
+  'note.confirmDelete': ['确认删除', 'Delete it'],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type MsgKey = keyof typeof M;
