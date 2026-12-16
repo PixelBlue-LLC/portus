@@ -20,6 +20,20 @@ export interface Holding {
   noQuote?: boolean;
   /** noQuote 的持仓：市值是哪天登记的（ISO 时间）。没有行情，用户要知道这个数有多旧 */
   valuedAt?: string;
+  /**
+   * 每笔买入（日期、股数、成交价）。有的话 qty 和 costBasis 由它们算出来（lotTotals），
+   * 资产页的走势按买入日期往回推（backfillSeries）。没有就当作一直持有。
+   */
+  lots?: Lot[];
+}
+
+/** 一笔买入 */
+export interface Lot {
+  /** YYYY-MM-DD */
+  date: string;
+  qty: number;
+  /** 每股成交价 */
+  price: number;
 }
 
 /** 行情源返回的一只标的的报价 */

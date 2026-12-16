@@ -63,6 +63,7 @@ In both cases, each account in the feed replaces the Portus account with the sam
 | `marketValue` | for bonds etc. | Total market value. Required (or `price`) for holdings without a ticker. |
 | `noQuote` | no | `true` to force "no live price", for example for an option contract. |
 | `name` | no | A description shown next to the symbol. |
+| `lots` | no | Each buy: `[{ "date": "2026-03-02", "qty": 10, "price": 182.5 }]`. Portus uses the dates to rebuild the trend on the Portfolio page. Added 2026-12-16; older readers ignore it. |
 
 Numbers may also be strings (`"4"`), so CSV-to-JSON tools work. If a holding has no cost, Portus uses its price for now and shows a note. Rows that can't be used (no symbol, quantity not positive, a bond without a value) are skipped. Portus says which ones and why.
 
@@ -140,6 +141,7 @@ Portus 本身不连任何券商或数据商来拿持仓，只规定一种很小�
 | `marketValue` | 债券等必填 | 总市值；没有代码的持仓必须有它或 `price` |
 | `noQuote` | 否 | 设为 `true` 强制不拉行情，比如期权合约 |
 | `name` | 否 | 显示在代码旁边的说明 |
+| `lots` | 否 | 每笔买入：`[{ "date": "2026-03-02", "qty": 10, "price": 182.5 }]`。资产页按这些日期往回推走势。2026-12-16 新增，旧版本会忽略 |
 
 数字也可以写成字符串（`"4"`），方便从 CSV 转换。没有成本的行暂时按价格算，并给出提示。用不了的行（没有代码、数量不是正数、债券没有市值）会跳过，Portus 会说明是哪几行、为什么。
 

@@ -87,3 +87,18 @@ describe('把读到的账户放进现有持仓', () => {
     expect(r.holdings).toHaveLength(4);
   });
 });
+
+describe('数据接口里的买入记录', () => {
+  it('读 lots，格式不对的跳过并提示；重新导入同一账户时保留原来的买入记录', async () => {
+    const { parseFeed, applyImport } = await import('../src');
+    const r = parseFeed(
+      JSON.stringify({ portus: 1, accounts: [{ name: 'Demo', holdings: [{ symbol: 'aaa', qty: 3, avgCost: 10, lots: [{ date: '2026-01-05', qty: 2, price: 9 }, { date: 'x', qty: 1, price: 1 }] }] }] }),
+      'zh',
+    );
+    const h = r.accounts![0]!.holdings[0]!;
+    expect(h.lots).toEqual([{ date: '2026-01-05', qty: 2, price: 9 }]);
+    expect(r.warnings.some((w) => w.includes('lots'))).toBe(true);
+    const applied = applyImport({ holdings: [{ ...h, account: 'Demo' }], cash: {} }, { holdings: [{ symbol: 'AAA', qty: 4, costBasis: 10 }] }, { mode: 'add', account: 'Demo' });
+    expect(applied.holdings[0]!.lots).toEqual([{ date: '2026-01-05', qty: 2, price: 9 }]);
+  });
+});

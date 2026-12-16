@@ -76,6 +76,14 @@ export function applyImport(
   const cash: CashByAccount = fresh ? {} : { ...current.cash };
   if (incoming.cash != null) cash[account] = incoming.cash;
   else if (fresh) delete cash[account];
-  const added = incoming.holdings.map((h) => ({ ...h, symbol: h.symbol.toUpperCase(), account }));
+  // 重新导入同一个账户时（券商导出里没有买入日期），保留这只股票原来记的买入记录
+  const oldLots = new Map(
+    current.holdings.filter((h) => accountOf(h) === account && h.lots?.length).map((h) => [h.symbol.toUpperCase(), h.lots!]),
+  );
+  const added = incoming.holdings.map((h) => {
+    const symbol = h.symbol.toUpperCase();
+    const lots = h.lots?.length ? h.lots : oldLots.get(symbol);
+    return { ...h, symbol, account, ...(lots && !h.noQuote ? { lots } : {}) };
+  });
   return { holdings: [...keep, ...added], cash };
 }

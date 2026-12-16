@@ -249,23 +249,32 @@ export function todayLocal(): string {
 
 /**
  * 拉日线：只拉今天还没拉过的代码。没有 Twelve Data key 时什么也不做。
+ * from：至少要覆盖到哪天（资产页按买入日期回推走势时要更早的日线）；今天拉过、但不够早的也重拉。
  * onProgress 用来在页面上显示「第几批」。
  */
-export async function refreshHistory(symbols: string[], onProgress?: (done: number, total: number) => void): Promise<void> {
+export async function refreshHistory(symbols: string[], onProgress?: (done: number, total: number) => void, from?: string): Promise<void> {
   const s = getState();
   const key = s.settings.twelveDataKey;
   if (!key || s.historyLoading) return;
   const today = todayLocal();
-  const todo = [...new Set(symbols.map((x) => x.toUpperCase()))].filter((x) => s.history.fetchedOn[x] !== today);
+  const covers = s.history.coversFrom ?? {};
+  const todo = [...new Set(symbols.map((x) => x.toUpperCase()))].filter((x) => s.history.fetchedOn[x] !== today || (from && (covers[x] ?? '9999') > from));
   if (!todo.length) return;
   setState({ historyLoading: true });
   try {
-    const { fetchDaily } = await import('./data/twelvedata');
-    const r = await fetchDaily(todo, key, onProgress);
+    const { fetchDaily, barsSince, HISTORY_DAYS } = await import('./data/twelvedata');
+    const size = from ? barsSince(from, today) : HISTORY_DAYS;
+    // 这次请求大约覆盖到哪天（按日历天估，用来判断下次要不要重拉）
+    const reach = new Date(Date.parse(`${today}T00:00:00Z`) - Math.floor(((size - 15) * 7) / 5) * 864e5).toISOString().slice(0, 10);
+    const r = await fetchDaily(todo, key, onProgress, size);
     setState((st) => {
       const fetchedOn = { ...st.history.fetchedOn };
-      for (const sym of Object.keys(r.bars)) fetchedOn[sym] = today;
-      return { history: { bars: { ...st.history.bars, ...r.bars }, fetchedOn, errors: r.errors } };
+      const coversFrom = { ...(st.history.coversFrom ?? {}) };
+      for (const sym of Object.keys(r.bars)) {
+        fetchedOn[sym] = today;
+        coversFrom[sym] = from && from > reach ? from : reach;
+      }
+      return { history: { bars: { ...st.history.bars, ...r.bars }, fetchedOn, coversFrom, errors: r.errors } };
     });
   } finally {
     setState({ historyLoading: false });

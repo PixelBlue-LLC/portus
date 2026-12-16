@@ -32,8 +32,14 @@ function toBars(s: TdSeries): DailyBar[] {
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-async function batch(symbols: string[], key: string): Promise<Record<string, TdSeries>> {
-  const qs = new URLSearchParams({ symbol: symbols.join(','), interval: '1day', outputsize: String(HISTORY_DAYS), apikey: key }).toString();
+/** 从某天到今天大约要多少根日线（交易日约占 5/7，多留几根）；免费档单次最多 5000 */
+export function barsSince(from: string, today: string): number {
+  const days = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5;
+  return Math.max(HISTORY_DAYS, Math.min(5000, Math.ceil((days * 5) / 7) + 15));
+}
+
+async function batch(symbols: string[], key: string, size: number): Promise<Record<string, TdSeries>> {
+  const qs = new URLSearchParams({ symbol: symbols.join(','), interval: '1day', outputsize: String(size), apikey: key }).toString();
   let res: Response;
   try {
     res = await fetch(`${BASE}/time_series?${qs}`);
@@ -49,7 +55,7 @@ async function batch(symbols: string[], key: string): Promise<Record<string, TdS
 }
 
 /** onProgress(已完成, 总数)，页面用来显示进度 */
-export async function fetchDaily(symbols: string[], key: string, onProgress?: (done: number, total: number) => void): Promise<HistoryFetch> {
+export async function fetchDaily(symbols: string[], key: string, onProgress?: (done: number, total: number) => void, size = HISTORY_DAYS): Promise<HistoryFetch> {
   const uniq = [...new Set(symbols.map((s) => s.toUpperCase()))];
   const bars: Record<string, DailyBar[]> = {};
   const errors = new Set<string>();
@@ -57,7 +63,7 @@ export async function fetchDaily(symbols: string[], key: string, onProgress?: (d
     if (i > 0) await sleep(61_000);
     const chunk = uniq.slice(i, i + PER_MINUTE);
     try {
-      const r = await batch(chunk, key);
+      const r = await batch(chunk, key, size);
       for (const sym of chunk) {
         const s = r[sym];
         if (!s || s.status === 'error') {

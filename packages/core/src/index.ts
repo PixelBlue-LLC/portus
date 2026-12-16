@@ -20,3 +20,4 @@ export * from './watch';
 export * from './feed';
 export * from './overlap';
 export * from './snapshots';
+export * from './backfill';

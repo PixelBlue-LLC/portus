@@ -117,6 +117,8 @@ export interface HistoryCache {
   bars: Record<string, DailyBar[]>;
   /** 每只代码哪天拉的（YYYY-MM-DD），同一天不重复拉 */
   fetchedOn: Record<string, string>;
+  /** 每只代码上次拉的日线大约从哪天开始（按买入日期回推走势时要够早） */
+  coversFrom?: Record<string, string>;
   errors: string[];
 }
 

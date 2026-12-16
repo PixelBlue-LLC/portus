@@ -14,6 +14,9 @@ import {
   type CashByAccount,
   type Holding,
   type ImportMode,
+  type Lot,
+  lotTotals,
+  validLot,
   type ImportResult,
 } from 'portus-core';
 import { refreshMarket } from '../actions';
@@ -50,7 +53,15 @@ export function ValuedNote({ at }: { at?: string }) {
  * 一行持仓。成本可以按每股填，也可以按总成本填（券商导出的 Cost Basis 一般是总成本）；
  * basis 记住用户最后改的是哪一个，保存时以它为准，避免来回换算丢精度。
  */
-type Row = { symbol: string; qty: string; cost: string; total: string; basis: 'cost' | 'total'; account: string; manualPrice?: number; name?: string; noQuote?: boolean; mv?: string; valuedAt?: string };
+type LotRow = { date: string; qty: string; price: string };
+type Row = { symbol: string; qty: string; cost: string; total: string; basis: 'cost' | 'total'; account: string; manualPrice?: number; name?: string; noQuote?: boolean; mv?: string; valuedAt?: string; lots?: LotRow[]; lotsOpen?: boolean };
+const parseLots = (ls: LotRow[] = []): Lot[] => ls.map((l) => ({ date: l.date, qty: Number(l.qty), price: Number(l.price) })).filter(validLot);
+/** 有买入记录时，数量和成本由买入记录算出来 */
+function withLots(r: Row, lots: LotRow[]): Row {
+  const tot = lotTotals(parseLots(lots));
+  if (!tot) return { ...r, lots };
+  return { ...r, lots, qty: String(tot.qty), cost: fmt2(tot.costBasis), total: fmt2(tot.costBasis * tot.qty), basis: 'cost' };
+}
 /** 不像股票代码（有空格等）：当作债券、期权这类没有行情的持仓，市值手填 */
 const nonTicker = (sym: string) => !!sym.trim() && !/^[A-Za-z][A-Za-z0-9.\-/]{0,9}$/.test(sym.trim());
 const isNoQuoteRow = (r: Row) => !!r.noQuote || nonTicker(r.symbol);
@@ -65,6 +76,7 @@ const toRow = (h: Holding): Row => ({
   ...(h.manualPrice ? { manualPrice: h.manualPrice } : {}),
   ...(h.name ? { name: h.name } : {}),
   ...(h.noQuote ? { noQuote: true, mv: fmt2((h.manualPrice ?? h.costBasis) * h.qty), ...(h.valuedAt ? { valuedAt: h.valuedAt } : {}) } : {}),
+  ...(h.lots?.length ? { lots: h.lots.map((l) => ({ date: l.date, qty: String(l.qty), price: String(l.price) })) } : {}),
 });
 const blank = (account: string): Row => ({ symbol: '', qty: '', cost: '', total: '', basis: 'cost', account });
 
@@ -81,17 +93,63 @@ function rowsToHoldings(rs: Row[]): Holding[] {
       const noQuote = isNoQuoteRow(r);
       const mv = Number(r.mv);
       const manualPrice = noQuote && mv > 0 ? mv / Number(r.qty) : r.manualPrice;
+      const lots = noQuote ? [] : parseLots(r.lots);
+      const tot = lotTotals(lots);
       return {
         symbol: noQuote ? r.symbol.trim() : r.symbol.trim().toUpperCase(),
-        qty: Number(r.qty),
-        costBasis: rowCostPerShare(r),
+        qty: tot ? tot.qty : Number(r.qty),
+        costBasis: tot ? tot.costBasis : rowCostPerShare(r),
         account: r.account,
+        ...(tot ? { lots: lots.sort((a, b) => a.date.localeCompare(b.date)) } : {}),
         ...(manualPrice ? { manualPrice } : {}),
         ...(r.name || noQuote ? { name: r.name ?? r.symbol.trim() } : {}),
         // 手动新加、还没记过日期的行，保存时记成现在
         ...(noQuote ? { noQuote: true, valuedAt: r.valuedAt ?? new Date().toISOString() } : {}),
       };
     });
+}
+
+const hasLots = (r: Row) => !isNoQuoteRow(r) && parseLots(r.lots).length > 0;
+
+/** 一只股票的买入记录：每笔的日期、股数、成交价。数量和成本由这些算出来 */
+function LotsEditor({ r, onChange }: { r: Row; onChange: (lots: LotRow[]) => void }) {
+  const lots = r.lots ?? [];
+  const set = (k: number, f: keyof LotRow, v: string) => onChange(lots.map((l, j) => (j === k ? { ...l, [f]: v } : l)));
+  const today = new Date().toISOString().slice(0, 10);
+  const bad = lots.filter((l) => (l.date || l.qty || l.price) && !validLot({ date: l.date, qty: Number(l.qty), price: Number(l.price) })).length;
+  return (
+    <div className="lots-editor">
+      <div className="lots-head">
+        <b>{t('lot.title', { s: r.symbol.trim().toUpperCase() || t('edit.thisRow') })}</b>
+        <span className="label">{t('lot.hint')}</span>
+      </div>
+      {lots.map((l, k) => (
+        <div className="lot-row" key={k}>
+          <label>
+            <span className="cell-label">{t('lot.date')}</span>
+            <input className="input" type="date" max={today} value={l.date} aria-label={t('lot.date')} onChange={(e) => set(k, 'date', e.target.value)} />
+          </label>
+          <label>
+            <span className="cell-label">{t('lot.qty')}</span>
+            <input className="input" inputMode="decimal" value={l.qty} placeholder="10" aria-label={t('lot.qty')} onChange={(e) => set(k, 'qty', e.target.value)} />
+          </label>
+          <label>
+            <span className="cell-label">{t('lot.price')}</span>
+            <input className="input" inputMode="decimal" value={l.price} placeholder="150" aria-label={t('lot.price')} onChange={(e) => set(k, 'price', e.target.value)} />
+          </label>
+          <button type="button" className="btn icon small" aria-label={t('lot.remove')} onClick={() => onChange(lots.filter((_, j) => j !== k))}>
+            ×
+          </button>
+        </div>
+      ))}
+      <div className="row">
+        <button type="button" className="btn small" onClick={() => onChange([...lots, { date: '', qty: '', price: '' }])}>
+          {t('lot.addRow')}
+        </button>
+        {bad ? <span className="label warn-text">{t('lot.bad', { n: bad })}</span> : null}
+      </div>
+    </div>
+  );
 }
 
 type Pending = ImportResult & { source: 'csv' | 'paste' };
@@ -246,10 +304,20 @@ export function HoldingsEditor({ s }: { s: AppState }) {
           </div>
           {visible.map(({ r, i }) => (
             <div className="edit-row" key={i}>
-              <label className="cell"><span className="cell-label">{t('col.symbol')}</span><input className="input" value={r.symbol} placeholder="AAPL" onChange={(e) => setCell(i, 'symbol', e.target.value)} /></label>
-              <label className="cell"><span className="cell-label">{t('col.qty')}</span><input className="input" inputMode="decimal" value={r.qty} placeholder="10" onChange={(e) => setCell(i, 'qty', e.target.value)} /></label>
-              <label className="cell"><span className="cell-label">{t('col.cost')}</span><input className="input" inputMode="decimal" value={r.cost} placeholder="150" onChange={(e) => setCell(i, 'cost', e.target.value)} /></label>
-              <label className="cell"><span className="cell-label">{t('col.total')}</span><input className="input" inputMode="decimal" value={r.total} placeholder="1500" onChange={(e) => setCell(i, 'total', e.target.value)} /></label>
+              <div className="cell">
+                <label className="cell" style={{ display: 'contents' }}>
+                  <span className="cell-label">{t('col.symbol')}</span>
+                  <input className="input" value={r.symbol} placeholder="AAPL" onChange={(e) => setCell(i, 'symbol', e.target.value)} />
+                </label>
+                {!isNoQuoteRow(r) ? (
+                  <button type="button" className="lot-toggle" aria-expanded={!!r.lotsOpen} onClick={() => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, lotsOpen: !x.lotsOpen, lots: x.lots?.length ? x.lots : [{ date: '', qty: x.qty, price: x.cost }] } : x)))}>
+                    {parseLots(r.lots).length ? t('lot.count', { n: parseLots(r.lots).length }) : t('lot.add')}
+                  </button>
+                ) : null}
+              </div>
+              <label className="cell"><span className="cell-label">{t('col.qty')}</span><input className="input" inputMode="decimal" value={r.qty} placeholder="10" readOnly={hasLots(r)} title={hasLots(r) ? t('lot.derived') : undefined} onChange={(e) => setCell(i, 'qty', e.target.value)} /></label>
+              <label className="cell"><span className="cell-label">{t('col.cost')}</span><input className="input" inputMode="decimal" value={r.cost} placeholder="150" readOnly={hasLots(r)} title={hasLots(r) ? t('lot.derived') : undefined} onChange={(e) => setCell(i, 'cost', e.target.value)} /></label>
+              <label className="cell"><span className="cell-label">{t('col.total')}</span><input className="input" inputMode="decimal" value={r.total} placeholder="1500" readOnly={hasLots(r)} title={hasLots(r) ? t('lot.derived') : undefined} onChange={(e) => setCell(i, 'total', e.target.value)} /></label>
               {isNoQuoteRow(r) ? (
                 <label className="cell" title={t('edit.mvManual')}>
                   <span className="cell-label">{t('col.mv')}</span>
@@ -266,6 +334,7 @@ export function HoldingsEditor({ s }: { s: AppState }) {
               <button className="btn icon small del" aria-label={t('edit.delRow', { s: r.symbol || t('edit.thisRow') })} onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}>
                 ×
               </button>
+              {r.lotsOpen && !isNoQuoteRow(r) ? <LotsEditor r={r} onChange={(lots) => setRows((rs) => rs.map((x, j) => (j === i ? withLots(x, lots) : x)))} /> : null}
             </div>
           ))}
           {!visible.length ? <span className="label">{t('edit.emptyAcct', { a: accountName(acct, getLang()) })}</span> : null}

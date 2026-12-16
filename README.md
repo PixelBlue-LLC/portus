@@ -12,7 +12,7 @@ An open-source, local-first dashboard for all your brokerage accounts. Import ea
 
 Three pages, plus a tools menu (⌘K / Ctrl K) that jumps to everything:
 
-- **Portfolio**: total value across all accounts (or one account), today's P&L, and a trend line built from a daily snapshot kept in your browser. Below it, every holding with its share of the total; open a row for the per-account breakdown, price and change, cost and average price, unrealized P&L, and a concentration limit you set (counting what you hold through ETFs). Turn on **Merge ETF overlap** to count the NVDA inside your QQQ under NVDA. Paste the positions table from your broker's website or import a CSV; bonds and options without a ticker are kept at their market value.
+- **Portfolio**: total value across all accounts (or one account), today's P&L, and a trend line: record the date of each buy and Portus rebuilds your past value and the amount you put in from daily prices (with your own Twelve Data key), or falls back to a daily snapshot kept in your browser. Below it, every holding with its share of the total; open a row for the per-account breakdown, price and change, cost and average price, unrealized P&L, and a concentration limit you set (counting what you hold through ETFs). Turn on **Merge ETF overlap** to count the NVDA inside your QQQ under NVDA. Paste the positions table from your broker's website or import a CSV; bonds and options without a ticker are kept at their market value.
 - **Analysis**:
   - **Money flow**: where each account's money sits, with ETF overlap merged.
   - **ETF look-through**: how much of each company you really own once SPY and QQQ are broken down.
@@ -88,7 +88,7 @@ Holdings, alerts, plans, daily total-value snapshots, notes, imported option cha
 
 三个页面，加一个「工具」菜单（⌘K / Ctrl K）直达所有功能：
 
-- **资产**：全部账户（或单个账户）的总资产、今日盈亏，以及按每天在浏览器里记下的快照画出的走势。下面是每个持仓的占比；点开一行看各账户明细、现价和涨跌、成本和均价、未实现盈亏，还能设一个集中度上限（把经 ETF 间接持有的也算进去）。打开「合并 ETF 重叠」，QQQ 里的 NVDA 就算到 NVDA 名下。可以直接粘贴券商网页上的持仓表或导入 CSV，债券、期权这类没有代码的按市值保存。
+- **资产**：全部账户（或单个账户）的总资产、今日盈亏和走势：记下每笔买入日期后，用你自己的 Twelve Data key 拉日线，往回推出过去的市值和投入成本两条线；没有的话用每天在浏览器里记的快照。下面是每个持仓的占比；点开一行看各账户明细、现价和涨跌、成本和均价、未实现盈亏，还能设一个集中度上限（把经 ETF 间接持有的也算进去）。打开「合并 ETF 重叠」，QQQ 里的 NVDA 就算到 NVDA 名下。可以直接粘贴券商网页上的持仓表或导入 CSV，债券、期权这类没有代码的按市值保存。
 - **分析**：
   - **资金流向**：每个账户的钱落在哪些持仓上（ETF 重叠已合并）。
   - **穿透明细**：把 SPY、QQQ 拆开后真实持有每家公司多少。

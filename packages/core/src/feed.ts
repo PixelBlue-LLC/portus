@@ -6,10 +6,13 @@
 import { applyImport, type CashByAccount } from './accounts';
 import type { Lang } from './lang';
 import type { Holding } from './types';
+import { validLot } from './backfill';
 
 export const FEED_VERSION = 1;
 const MAX_ACCOUNTS = 50;
 const MAX_HOLDINGS = 2000;
+/** 每个持仓最多读多少笔买入记录 */
+const MAX_LOTS = 500;
 const TICKER = /^[A-Z][A-Z0-9.\-/]{0,9}$/;
 
 export interface FeedAccount {
@@ -97,6 +100,19 @@ export function parseFeed(input: unknown, lang: Lang = 'zh'): ParsedFeed {
         if (!out.name) out.name = symbol;
         if (str(d.asOf)) out.valuedAt = str(d.asOf);
       } else if (price != null && price > 0) out.manualPrice = r4(price);
+      // 可选：每笔买入 [{date, qty, price}]，资产页的走势按这些日期往回推
+      if (h.lots != null && !noQuote) {
+        const raw = Array.isArray(h.lots) ? h.lots.slice(0, MAX_LOTS) : [];
+        const lots = raw
+          .map((l) => {
+            const x = (l ?? {}) as Record<string, unknown>;
+            return { date: str(x.date).slice(0, 10), qty: num(x.qty) ?? NaN, price: num(x.price) ?? NaN };
+          })
+          .filter(validLot);
+        if (lots.length < raw.length || !Array.isArray(h.lots))
+          warnings.push(zh ? `${where}（${symbol}）有 ${Array.isArray(h.lots) ? raw.length - lots.length : 1} 条 "lots" 格式不对，忽略` : `${where} (${symbol}): ${Array.isArray(h.lots) ? raw.length - lots.length : 1} "lots" entries are invalid; ignored`);
+        if (lots.length) out.lots = lots;
+      }
       holdings.push(out);
       total++;
     });

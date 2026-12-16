@@ -815,6 +815,30 @@ const M = {
   'note.recent': ['最近的笔记', 'Recent notes'],
   'note.all': ['全部 {n} 条笔记', 'All {n} notes'],
   'note.confirmDelete': ['确认删除', 'Delete it'],
+
+  // ---- 买入记录和回推走势（2026-12-16） ----
+  'range.y': ['1 年', '1Y'],
+  'bf.basis': ['按每笔买入日期和每天的收盘价往回推；现金和没有行情的持仓按现值计。以前卖掉的不在里面。', 'Rebuilt from your buy dates and daily closes; cash and holdings without quotes count at today’s value. Positions you have sold are not included.'],
+  'bf.undated': ['{n} 只没填买入日期（{list}），当作一直持有。', '{n} holdings have no buy dates ({list}) and are treated as held throughout.'],
+  'bf.addDates': ['去补日期', 'Add dates'],
+  'bf.missing': ['缺日线、没算进曲线：{list}', 'No daily prices yet, left out: {list}'],
+  'bf.loading': ['正在拉日线，画过去的走势…', 'Fetching daily prices for the trend…'],
+  'bf.needKey': ['在录入页记下每笔买入日期，再填一个免费的 Twelve Data key，就能画出过去的走势。', 'Record buy dates in the editor and add a free Twelve Data key to see your past trend.'],
+  'bf.toSettings': ['去设置', 'Settings'],
+  'bf.value': ['市值', 'Value'],
+  'bf.cost': ['投入成本', 'Amount invested'],
+  'bf.pnl': ['盈亏', 'P&L'],
+  'lot.add': ['+ 买入记录', '+ Buy dates'],
+  'lot.count': ['{n} 笔买入', '{n} buys'],
+  'lot.title': ['{s} 的买入记录', 'Buys of {s}'],
+  'lot.hint': ['每笔填日期、股数和成交价；填好后数量和成本按这些算。资产页的走势按这些日期往回推。', 'Enter each buy’s date, shares and price; shares and cost are then calculated from them, and the trend on the Portfolio page is rebuilt from these dates.'],
+  'lot.date': ['买入日期', 'Date'],
+  'lot.qty': ['股数', 'Shares'],
+  'lot.price': ['成交价', 'Price'],
+  'lot.remove': ['删掉这一笔', 'Remove this buy'],
+  'lot.addRow': ['加一笔', 'Add a buy'],
+  'lot.bad': ['{n} 笔没填完整，先不算', '{n} incomplete, not counted yet'],
+  'lot.derived': ['由买入记录算出', 'Calculated from the buys'],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type MsgKey = keyof typeof M;

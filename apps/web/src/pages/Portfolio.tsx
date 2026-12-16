@@ -2,25 +2,35 @@
  * 资产页（2026-12 改版）：首屏总资产 + 走势，下面是持仓列表。
  * 点开一行看各账户明细、成本和盈亏，还能直接设「含 ETF 的集中度上限」（就是一条 weight_above 提醒）。
  */
-import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { accountName, accountOf, nameIn, snapshotSeries, type Position, type Snapshot } from 'portus-core';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { accountName, accountOf, backfillNeedsFrom, backfillSeries, nameIn, snapshotSeries, totalCash, type Position, type Snapshot } from 'portus-core';
 import type { Derived } from '../derived';
 import { isHidden, MASK, num, signedPct, signedUsd, timeLabel, usd } from '../format';
 import { getLang, t } from '../i18n';
 import { setState, updateSettings, type AppState } from '../store';
 import { Icon } from '../icons';
-import { todayLocal } from '../actions';
+import { refreshHistory, todayLocal } from '../actions';
 import { tone } from '../ui';
 import { QuoteLink } from './Sectors';
 import { ValuedNote } from './Holdings';
 import { Welcome } from './Today';
 
-const RANGES: Array<{ days: number; key: 'range.w' | 'range.m' | 'range.q' | 'range.all' }> = [
+const RANGES: Array<{ days: number; key: 'range.w' | 'range.m' | 'range.q' | 'range.y' | 'range.all' }> = [
   { days: 7, key: 'range.w' },
   { days: 31, key: 'range.m' },
   { days: 92, key: 'range.q' },
+  { days: 365, key: 'range.y' },
   { days: 0, key: 'range.all' },
 ];
+
+const addDays = (ymd: string, n: number) => {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+/** 一个点：市值，以及（按买入记录回推时）投入成本 */
+type Pt = { date: string; value: number; cost?: number };
 
 export function Portfolio({ s, d }: { s: AppState; d: Derived }) {
   const [acct, setAcct] = useState('');
@@ -70,10 +80,38 @@ function sampleSeries(total: number, today: string): Snapshot[] {
 function Overview({ s, d, acct, setAcct }: { s: AppState; d: Derived; acct: string; setAcct: (a: string) => void }) {
   const lang = getLang();
   const v = acct ? d.byAccount.find((a) => a.name === acct)!.view : d.view;
-  const [days, setDays] = useState(s.isSample ? 92 : 31);
+  const [days, setDays] = useState(92);
   const today = todayLocal();
   const list = useMemo(() => (s.isSample ? sampleSeries(d.view.totalValue, today) : s.snapshots ?? []), [s.isSample, s.snapshots, d.view.totalValue, today]);
-  const series = snapshotSeries(list, today, days, acct || undefined);
+
+  // 按买入记录回推：需要 Twelve Data 日线（用户自己的 key）
+  const scoped = useMemo(() => (s.isSample ? [] : s.holdings.filter((h) => !acct || accountOf(h) === acct)), [s.isSample, s.holdings, acct]);
+  const cash = acct ? Math.max(0, s.cashByAccount[acct] ?? 0) : totalCash(s.cashByAccount);
+  const syms = useMemo(() => [...new Set(s.holdings.filter((h) => !h.noQuote && h.qty > 0).map((h) => h.symbol.toUpperCase()))], [s.holdings]);
+  const needFrom = backfillNeedsFrom(s.isSample ? [] : s.holdings, addDays(today, -365));
+  const tdKey = s.settings.twelveDataKey;
+  useEffect(() => {
+    if (tdKey && syms.length && !s.isSample) void refreshHistory(syms, undefined, needFrom);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tdKey, syms.join(','), needFrom, s.isSample]);
+  const live = useMemo(() => Object.fromEntries(Object.entries(s.market.quotes).map(([k, q]) => [k, q.price])), [s.market.quotes]);
+  const bf = useMemo(() => backfillSeries(scoped, s.history.bars, cash, needFrom, today, live), [scoped, s.history.bars, cash, needFrom, today, live]);
+  const quotedHere = new Set(scoped.filter((h) => !h.noQuote && h.qty > 0).map((h) => h.symbol.toUpperCase()));
+  const useBackfill = !s.isSample && bf.points.length >= 2 && bf.missing.length < quotedHere.size;
+  const from = days > 0 ? addDays(today, -days) : '';
+  const series: Pt[] = useBackfill
+    ? bf.points.filter((p) => p.date >= from)
+    : snapshotSeries(list, today, days, acct || undefined);
+  const showChart = useBackfill || series.length >= 2 || (list.length >= 2 && !acct);
+  const notes: Array<{ text: string; warn?: boolean; href?: string; link?: string }> = [];
+  if (useBackfill) {
+    notes.push({ text: t('bf.basis') });
+    if (bf.undated.length) notes.push({ text: t('bf.undated', { n: bf.undated.length, list: bf.undated.slice(0, 4).join(lang === 'zh' ? '、' : ', ') + (bf.undated.length > 4 ? '…' : '') }), warn: true, href: '#/holdings/edit', link: t('bf.addDates') });
+    if (bf.missing.length) notes.push({ text: t('bf.missing', { list: bf.missing.slice(0, 4).join(lang === 'zh' ? '、' : ', ') + (bf.missing.length > 4 ? '…' : '') }), warn: true });
+  } else if (!s.isSample) {
+    if (s.historyLoading) notes.push({ text: t('bf.loading') });
+    else if (!tdKey) notes.push({ text: t('bf.needKey'), href: '#/settings', link: t('bf.toSettings') });
+  }
   const base = v.totalValue - (v.dayPnl ?? 0);
   const quoted = v.positions.filter((p) => !p.noQuote);
 
@@ -113,14 +151,37 @@ function Overview({ s, d, acct, setAcct }: { s: AppState; d: Derived; acct: stri
           )}
         </div>
       </div>
-      {series.length >= 2 || (list.length >= 2 && !acct) ? (
+      {showChart ? (
         <div className="chart">
           <Chart series={series} days={days} setDays={setDays} sample={!!s.isSample} />
+          <ChartNotes notes={notes} />
         </div>
       ) : (
-        <AllocationBar s={s} v={v} count={list.length} />
+        <div className="chart">
+          <AllocationBar s={s} v={v} count={list.length} />
+          <ChartNotes notes={notes} />
+        </div>
       )}
     </section>
+  );
+}
+
+function ChartNotes({ notes }: { notes: Array<{ text: string; warn?: boolean; href?: string; link?: string }> }) {
+  if (!notes.length) return null;
+  return (
+    <>
+      {notes.map((n, i) => (
+        <p key={i} className={`chart-note ${n.warn ? 'warn-text' : ''}`}>
+          {n.text}
+          {n.href ? (
+            <>
+              {' '}
+              <a href={n.href}>{n.link}</a>
+            </>
+          ) : null}
+        </p>
+      ))}
+    </>
   );
 }
 
@@ -128,7 +189,7 @@ function AllocationBar({ s, v, count }: { s: AppState; v: Derived['view']; count
   const parts = [...v.positions.map((p) => ({ k: p.symbol, label: p.noQuote ? (p.name ?? p.symbol) : p.symbol, value: p.marketValue })), ...(v.cash > 0 ? [{ k: '$cash', label: t('common.cash'), value: v.cash }] : [])];
   const top = parts.slice().sort((a, b) => b.value - a.value)[0];
   return (
-    <div className="chart">
+    <>
       <div className="charthead">
         <span>{t('ov.snapshot', { n: v.positions.length })}</span>
         <a href="#/holdings/edit" className="linkbtn">
@@ -145,26 +206,44 @@ function AllocationBar({ s, v, count }: { s: AppState; v: Derived['view']; count
         <br />
         {s.isSample ? null : count >= 1 ? t('ov.chartSoon', { n: count }) : t('ov.chartStart')}
       </p>
-    </div>
+    </>
   );
 }
 
 function dateShort(ymd: string): string {
-  const [, m, d] = ymd.split('-');
-  return `${Number(m)}/${Number(d)}`;
+  const [y, m, d] = ymd.split('-');
+  const md = `${Number(m)}/${Number(d)}`;
+  return y === String(new Date().getFullYear()) ? md : `${md}/${y!.slice(2)}`;
 }
 
-function Chart({ series, days, setDays, sample }: { series: Array<{ date: string; value: number }>; days: number; setDays: (n: number) => void; sample: boolean }) {
+function Chart({ series, days, setDays, sample }: { series: Pt[]; days: number; setDays: (n: number) => void; sample: boolean }) {
   const [idx, setIdx] = useState<number | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const n = series.length;
   const last = n - 1;
-  const vals = series.map((p) => p.value);
+  const hasCost = series.some((p) => p.cost != null);
+  const vals = series.flatMap((p) => (p.cost != null ? [p.value, p.cost] : [p.value]));
   const lo = Math.min(...vals);
   const hi = Math.max(...vals);
-  const pts = series.map((p, i) => [last ? (i / last) * 98 + 1 : 50, 88 - ((p.value - lo) / (hi - lo || 1)) * 76] as const);
+  const yOf = (v: number) => 88 - ((v - lo) / (hi - lo || 1)) * 76;
+  const xOf = (i: number) => (last ? (i / last) * 98 + 1 : 50);
+  const pts = series.map((p, i) => [xOf(i), yOf(p.value)] as const);
   const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(3)} ${y.toFixed(2)}`).join('');
-  const change = n >= 2 && vals[0]! > 0 ? (vals[last]! / vals[0]! - 1) * 100 : 0;
+  // 投入成本是阶梯线：买入那天才跳
+  const costD = hasCost
+    ? series
+        .map((p, i) => {
+          const y = yOf(p.cost ?? 0).toFixed(2);
+          const x = xOf(i).toFixed(3);
+          return i ? `H${x}V${y}` : `M${x} ${y}`;
+        })
+        .join('')
+    : '';
+  const first = series[0];
+  const lastP = series[last];
+  // 有成本线时，标题写区间盈亏变化；没有时写市值涨跌
+  const change = n >= 2 && first!.value > 0 ? (lastP!.value / first!.value - 1) * 100 : 0;
+  const pnlNow = lastP && lastP.cost != null ? lastP.value - lastP.cost : null;
   const shown = idx == null ? null : series[idx];
   const track = (e: PointerEvent<HTMLDivElement>) => {
     const b = ref.current!.getBoundingClientRect();
@@ -175,13 +254,18 @@ function Chart({ series, days, setDays, sample }: { series: Array<{ date: string
     e.preventDefault();
     setIdx((i) => Math.max(0, Math.min(last, (i ?? last) + (e.key === 'ArrowLeft' ? -1 : 1))));
   };
-  const ticks = n >= 4 ? [0, 0.33, 0.66, 1].map((f) => series[Math.round(last * f)]!) : series.length ? [series[0]!, series[last]!] : [];
+  const headText = shown
+    ? `${dateShort(shown.date)} · ${usd(shown.value, 2)}${shown.cost != null ? ` · ${t('bf.pnl')} ${signedUsd(shown.value - shown.cost, 2)}` : ''}`
+    : pnlNow != null
+      ? `${t('ov.trend')} · ${t('bf.pnl')} ${signedUsd(pnlNow, 0)}`
+      : `${sample ? t('ov.sampleTrend') : t('ov.trend')} · ${signedPct(change)}`;
+  const ticks = n >= 4 ? [0, 0.33, 0.66, 1].map((f) => series[Math.round(last * f)]!) : n ? [series[0]!, series[last]!] : [];
   const p = idx == null ? null : pts[idx];
 
   return (
     <>
       <div className="charthead">
-        <span>{shown ? `${dateShort(shown.date)} · ${usd(shown.value, 2)}` : `${sample ? t('ov.sampleTrend') : t('ov.trend')} · ${signedPct(change)}`}</span>
+        <span>{headText}</span>
         <div className="range" role="group" aria-label={t('ov.range')}>
           {RANGES.map((r) => (
             <button key={r.days} aria-pressed={days === r.days} onClick={() => setDays(r.days)}>
@@ -216,6 +300,7 @@ function Chart({ series, days, setDays, sample }: { series: Array<{ date: string
             </defs>
             <path d={`M1 ${pts[0]![1]} H99`} stroke="var(--line)" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
             <path d={`${d}L99 100H1Z`} fill="url(#sea)" />
+            {costD ? <path d={costD} fill="none" stroke="var(--muted)" strokeDasharray="5 4" vectorEffect="non-scaling-stroke" strokeWidth={1.4} /> : null}
             <path d={d} fill="none" stroke="var(--rail)" vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.35} />
           </svg>
           {p ? (
@@ -232,6 +317,18 @@ function Chart({ series, days, setDays, sample }: { series: Array<{ date: string
           <span key={i}>{dateShort(x.date)}</span>
         ))}
       </div>
+      {hasCost ? (
+        <div className="legend">
+          <span>
+            <i />
+            {t('bf.value')}
+          </span>
+          <span>
+            <i className="cost" />
+            {t('bf.cost')}
+          </span>
+        </div>
+      ) : null}
     </>
   );
 }
