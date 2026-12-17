@@ -21,3 +21,4 @@ export * from './feed';
 export * from './overlap';
 export * from './snapshots';
 export * from './backfill';
+export * from './scenario';

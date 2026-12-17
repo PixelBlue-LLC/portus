@@ -110,6 +110,8 @@ export interface AppState {
   snapshots?: Snapshot[];
   /** 自己写的投资笔记 */
   notes?: Note[];
+  /** 打开着的「持仓详情」面板（代码）；不存进浏览器 */
+  drawer?: string;
 }
 
 

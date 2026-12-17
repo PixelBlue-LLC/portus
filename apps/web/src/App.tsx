@@ -15,6 +15,8 @@ import { recordSnapshot, shouldAutoRefresh } from 'portus-core';
 import { setHidden } from './format';
 import { Icon, Logo } from './icons';
 import { normalizeRoute } from './routes';
+import { HoldingDrawer } from './pages/HoldingDrawer';
+import { openHolding } from './cap';
 
 const NAV: ReadonlyArray<{ path: string; label: MsgKey }> = [
   { path: '/', label: 'nav.assets' },
@@ -67,6 +69,7 @@ function useRoute(): string {
 
 /** 全部工具：⌘K / Ctrl K 打开，可搜索 */
 const TOOLS: Array<[href: string, name: MsgKey, sub: MsgKey]> = [
+  ['#/analysis/simulate', 'sub.simulate', 'tools.simSub'],
   ['#/holdings/edit', 'tools.manage', 'tools.manageSub'],
   ['#/analysis/flow', 'sub.flow', 'tools.flowSub'],
   ['#/analysis/lookthrough', 'sub.lookthrough', 'tools.ltSub'],
@@ -82,7 +85,7 @@ const TOOLS: Array<[href: string, name: MsgKey, sub: MsgKey]> = [
   ['#/settings', 'nav.settings', 'tools.settingsSub'],
 ];
 
-function ToolsPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+function ToolsPanel({ open, onClose, holdings }: { open: boolean; onClose: () => void; holdings: Array<{ symbol: string; name: string }> }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [q, setQ] = useState('');
   useEffect(() => {
@@ -93,7 +96,10 @@ function ToolsPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
       d.showModal();
     } else if (!open && d.open) d.close();
   }, [open]);
-  const shown = TOOLS.filter(([, a, b]) => `${t(a)} ${t(b)}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const needle = q.trim().toLowerCase();
+  const shown = TOOLS.filter(([, a, b]) => `${t(a)} ${t(b)}`.toLowerCase().includes(needle));
+  const held = holdings.filter((h) => `${h.symbol} ${h.name}`.toLowerCase().includes(needle));
+  const first = () => (document.querySelector('.toolgrid .tool') as HTMLElement | null)?.click();
   return (
     <dialog
       ref={ref}
@@ -110,8 +116,37 @@ function ToolsPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
           <Icon name="close" />
         </button>
       </div>
-      <input className="input toolfind" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('tools.find')} aria-label={t('tools.find')} autoFocus />
+      <input
+        className="input toolfind"
+        type="search"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            first();
+          }
+        }}
+        placeholder={t('tools.find')}
+        aria-label={t('tools.find')}
+        autoFocus
+      />
       <div className="toolgrid">
+        {needle
+          ? held.map((h) => (
+              <button
+                key={'h' + h.symbol}
+                className="tool"
+                onClick={() => {
+                  onClose();
+                  openHolding(h.symbol);
+                }}
+              >
+                <b>{h.symbol}</b>
+                <small>{h.name || t('tools.holding')}</small>
+              </button>
+            ))
+          : null}
         {shown.map(([href, a, b]) => (
           <a key={href} className="tool" href={href} onClick={onClose}>
             <b>{t(a)}</b>
@@ -206,8 +241,10 @@ export function App() {
           </nav>
           <div className="tools">
             {s.isSample ? <span className="sample-tag">{t('sample.tag')}</span> : null}
-            <button className="tools-btn" onClick={() => setTools(true)} title={t('tools.hint')}>
-              {t('tools.btn')}
+            <button className="search-btn" onClick={() => setTools(true)} title={t('tools.hint')} aria-label={t('tools.hint')}>
+              <Icon name="search" size={17} />
+              <span>{t('tools.btn')}</span>
+              <kbd>⌘ K</kbd>
             </button>
             <button
               className="ibtn"
@@ -263,7 +300,8 @@ export function App() {
           GitHub
         </a>
       </footer>
-      <ToolsPanel open={tools} onClose={() => setTools(false)} />
+      <ToolsPanel open={tools} onClose={() => setTools(false)} holdings={d.view.positions.filter((p) => !p.noQuote).map((p) => ({ symbol: p.symbol, name: p.name ?? '' }))} />
+      <HoldingDrawer s={s} d={d} />
     </>
   );
 }

@@ -6,6 +6,14 @@ const PATHS = {
   down: '<path d="M6 9L12 15L18 9"/>',
   close: '<path d="M5 5L19 19M19 5L5 19"/>',
   sort: '<path d="M6 9L12 3L18 9M6 15L12 21L18 15"/>',
+  arrow: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
+  rise: '<path d="M5 19 19 5M6 5h13v13"/>',
+  fall: '<path d="M5 5 19 19M6 19h13V6"/>',
+  add: '<path d="M12 4v16M4 12h16"/>',
+  upload: '<path d="M4 15v5h16v-5M12 16V3M7 8l5-5 5 5"/>',
+  layers: '<path d="m3 7 9-5 9 5-9 5zM3 12l9 5 9-5M3 17l9 5 9-5"/>',
+  wave: '<path d="M2 12h5l4-9 3 18 4-9h4"/>',
+  search: '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>',
 } as const;
 
 export type IconName = keyof typeof PATHS;

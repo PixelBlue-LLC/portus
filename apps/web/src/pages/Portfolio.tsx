@@ -7,18 +7,20 @@ import { accountName, accountOf, backfillNeedsFrom, backfillSeries, nameIn, snap
 import type { Derived } from '../derived';
 import { isHidden, MASK, num, signedPct, signedUsd, timeLabel, usd } from '../format';
 import { getLang, t } from '../i18n';
-import { setState, updateSettings, type AppState } from '../store';
+import { updateSettings, type AppState } from '../store';
 import { Icon } from '../icons';
 import { refreshHistory, todayLocal } from '../actions';
+import { capRule, exposureOf, exposurePct, isOver, openHolding } from '../cap';
 import { tone } from '../ui';
 import { QuoteLink } from './Sectors';
 import { ValuedNote } from './Holdings';
 import { Welcome } from './Today';
 
-const RANGES: Array<{ days: number; key: 'range.w' | 'range.m' | 'range.q' | 'range.y' | 'range.all' }> = [
+const RANGES: Array<{ days: number; key: 'range.w' | 'range.m' | 'range.q' | 'range.h' | 'range.y' | 'range.all' }> = [
   { days: 7, key: 'range.w' },
   { days: 31, key: 'range.m' },
   { days: 92, key: 'range.q' },
+  { days: 183, key: 'range.h' },
   { days: 365, key: 'range.y' },
   { days: 0, key: 'range.all' },
 ];
@@ -139,17 +141,22 @@ function Overview({ s, d, acct, setAcct }: { s: AppState; d: Derived; acct: stri
           {v.dayPnl != null && quoted.length ? (
             <>
               <span className={`daily ${tone(v.dayPnl)}`}>
+                <Icon name={v.dayPnl >= 0 ? 'rise' : 'fall'} size={17} />
                 {signedUsd(v.dayPnl, 2)} &nbsp; {base > 0 ? signedPct((v.dayPnl / base) * 100) : ''}
               </span>
               <span className="label">{t('ov.day')}</span>
             </>
           ) : (
             <>
-              <span className={`daily ${tone(v.totalPnl)}`}>{signedUsd(v.totalPnl, 2)}</span>
+              <span className={`daily ${tone(v.totalPnl)}`}>
+                <Icon name={v.totalPnl >= 0 ? 'rise' : 'fall'} size={17} />
+                {signedUsd(v.totalPnl, 2)}
+              </span>
               <span className="label">{t('ov.vsCost')}</span>
             </>
           )}
         </div>
+        <Contribution v={v} />
       </div>
       {showChart ? (
         <div className="chart">
@@ -163,6 +170,57 @@ function Overview({ s, d, acct, setAcct }: { s: AppState; d: Derived; acct: stri
         </div>
       )}
     </section>
+  );
+}
+
+/** 首屏「NVDA 和 MU 今日贡献 $279」：点开看每只的贡献 */
+function Contribution({ v }: { v: Derived['view'] }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const day = v.dayPnl != null;
+  const rows = v.positions
+    .map((p) => ({ p, x: day ? p.dayPnl : p.totalPnl }))
+    .filter((r): r is { p: Position; x: number } => r.x != null && !r.p.noQuote);
+  const ranked = rows.slice().sort((a, b) => Math.abs(b.x) - Math.abs(a.x));
+  const first = ranked[0];
+  if (!first || !first.x) return null;
+  const second = ranked[1];
+  const both = !!second && second.x * first.x > 0;
+  const sum = first.x + (both ? second!.x : 0);
+  const label = day
+    ? t(first.x > 0 ? 'ov.contribUp' : 'ov.contribDown', { s: both ? t('ov.and', { a: first.p.symbol, b: second!.p.symbol }) : first.p.symbol, v: usd(Math.abs(sum), 2) })
+    : t('ov.contribCost');
+  const total = rows.reduce((a, r) => a + r.x, 0);
+  return (
+    <>
+      <button className="explain" onClick={() => ref.current?.showModal()}>
+        {label}
+        <Icon name="arrow" size={15} />
+      </button>
+      <dialog ref={ref} className="panel narrow" aria-labelledby="contrib-title" onClick={(e) => e.target === ref.current && ref.current?.close()}>
+        <div className="panel-head">
+          <h2 id="contrib-title">{t(day ? 'ov.contribTitle' : 'ov.contribTitleCost')}</h2>
+          <button className="ibtn" onClick={() => ref.current?.close()} aria-label={t('top.close')}>
+            <Icon name="close" />
+          </button>
+        </div>
+        <p className="small-note">{t(day ? 'ov.contribNote' : 'ov.contribNoteCost')}</p>
+        {rows
+          .slice()
+          .sort((a, b) => b.x - a.x)
+          .map((r) => (
+            <div className="sumline" key={r.p.symbol}>
+              <button className="linkbtn" onClick={() => { ref.current?.close(); openHolding(r.p.symbol); }}>
+                {r.p.symbol}
+              </button>
+              <b className={tone(r.x)}>{signedUsd(r.x, 2)}</b>
+            </div>
+          ))}
+        <div className="sumline">
+          <span>{t('ov.contribTotal')}</span>
+          <b className={tone(total)}>{signedUsd(total, 2)}</b>
+        </div>
+      </dialog>
+    </>
   );
 }
 
@@ -351,6 +409,24 @@ interface Row {
 
 type Sort = 'none' | 'value-desc' | 'value-asc' | 'day-desc' | 'day-asc';
 
+/** 近一个月的小走势：用 Twelve Data 日线（用户自己的 key）；没有就显示 — */
+function Spark({ s, sym }: { s: AppState; sym: string }) {
+  const bars = s.history.bars[sym];
+  if (!bars || bars.length < 5) return <span className="muted">—</span>;
+  const v = bars.slice(-22).map((b) => b.close);
+  const live = s.market.quotes[sym]?.price;
+  if (live && live > 0) v.push(live);
+  const lo = Math.min(...v);
+  const span = Math.max(...v) - lo || 1;
+  const step = 88 / Math.max(1, v.length - 1);
+  const d = v.map((x, i) => `${i ? 'L' : 'M'}${(i * step + 2).toFixed(1)} ${(28 - (24 * (x - lo)) / span).toFixed(1)}`).join('');
+  return (
+    <svg className={`spark ${tone(v[v.length - 1]! - v[0]!)}`} viewBox="0 0 92 32" aria-hidden="true">
+      <path d={d} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function HoldingsList({ s, d, acct, setAcct, scopeTotal }: { s: AppState; d: Derived; acct: string; setAcct: (a: string) => void; scopeTotal: number }) {
   const lang = getLang();
   const [open, setOpen] = useState('');
@@ -360,12 +436,13 @@ function HoldingsList({ s, d, acct, setAcct, scopeTotal }: { s: AppState; d: Der
   const canMerge = !acct && overlapRows.length > 0;
   const merged = canMerge && s.settings.mergeEtf;
   const pos = new Map(view.positions.map((p) => [p.symbol, p]));
+  const hasBars = Object.keys(s.history.bars).length > 0;
 
   const subOf = (p: Position) => (p.noQuote ? '' : p.name || nameIn(p.theme, lang));
   let rows: Row[];
   if (merged) {
     rows = d.overlap.rows.map((r) => {
-      const p = pos.get(r.symbol) ?? view.positions.find((x) => x.symbol === r.symbol);
+      const p = pos.get(r.symbol);
       return {
         key: r.symbol,
         symbol: r.symbol,
@@ -391,67 +468,87 @@ function HoldingsList({ s, d, acct, setAcct, scopeTotal }: { s: AppState; d: Der
       p,
     }));
   }
-  if (sort !== 'none') {
-    const k = sort.startsWith('value') ? 'value' : 'day';
-    const dir = sort.endsWith('desc') ? -1 : 1;
-    rows.sort((a, b) => dir * (((a[k] as number | null) ?? -Infinity) - ((b[k] as number | null) ?? -Infinity)));
-  }
   if (view.cash > 0) rows.push({ key: '$cash', symbol: '$', label: t('common.cash'), sub: cashSub(s, acct, lang), value: view.cash, moved: 0, day: null, isEtf: false, cash: true });
+  const k = sort.startsWith('day') ? 'day' : 'value';
+  const dir = sort.endsWith('asc') ? 1 : -1;
+  rows.sort((a, b) => dir * (((a[k] as number | null) ?? -Infinity) - ((b[k] as number | null) ?? -Infinity)));
   const max = Math.max(...rows.map((r) => r.value), 1);
-
-  const label = acct ? t('hl.items', { n: view.positions.length }) : merged ? t('hl.mergedN', { v: usd(d.overlap.movedTotal) }) : canMerge ? t('hl.overlapN', { n: overlapRows.filter((r) => !r.isEtf).length }) : t('hl.items', { n: view.positions.length });
-  const nextSort = (k: 'value' | 'day'): Sort => (sort === `${k}-desc` ? `${k}-asc` : `${k}-desc`);
+  const nextSort = (key: 'value' | 'day'): Sort => (sort === `${key}-desc` ? `${key}-asc` : `${key}-desc`);
+  const arrow = (key: 'value' | 'day') => (sort === `${key}-desc` ? ' ↓' : sort === `${key}-asc` ? ' ↑' : null);
 
   return (
-    <section aria-label={t('hl.title')}>
+    <section aria-label={t('hl.title')} className="ledger">
       <div className="tableTitle">
         <div className="noun">
-          <h2>{t('hl.title')}</h2>
-          <span className="label">{label}</span>
-        </div>
-        <div className="actionsRow">
-          {s.settings.feedUrl && s.feedStatus?.ok ? <span className="label">{t('feed.inUse', { s: s.feedStatus.source ? t('feed.okSource', { s: s.feedStatus.source }) : '', t: timeLabel(s.feedStatus.at) })}</span> : null}
-          <a className="linkbtn" href="#/holdings/edit">
-            {t('hl.importEdit')}
-          </a>
+          <h2>
+            {t('hl.title')} <small>{view.positions.length}</small>
+          </h2>
           {acct ? (
             <button className="linkbtn" onClick={() => setAcct('')}>
               {t('ov.allAccounts')}
             </button>
           ) : canMerge ? (
-            <button className="toggle" role="switch" aria-checked={merged} onClick={() => updateSettings({ mergeEtf: !merged })}>
-              {t('hl.merge')}
-              <span className="switch" />
-            </button>
+            <div className="seg mode" role="group" aria-label={t('hl.modeAria')}>
+              <button className={merged ? '' : 'on'} aria-pressed={!merged} onClick={() => updateSettings({ mergeEtf: false })}>
+                {t('hl.direct')}
+              </button>
+              <button className={merged ? 'on' : ''} aria-pressed={merged} onClick={() => updateSettings({ mergeEtf: true })}>
+                <Icon name="layers" size={15} />
+                {t('hl.lookthrough')}
+              </button>
+            </div>
           ) : null}
         </div>
+        <div className="actionsRow tight">
+          <a className="btn subtle" href="#/holdings/edit">
+            <Icon name="upload" size={16} />
+            {t('hl.import')}
+          </a>
+          <a className="btn primary" href="#/holdings/edit" aria-label={t('hl.add')}>
+            <Icon name="add" size={17} />
+            <span className="hide-sm">{t('hl.add')}</span>
+          </a>
+        </div>
       </div>
-      <div className="hgrid hcols">
+      {merged ? (
+        <p className="hint">
+          <i className="stripe" />
+          {t('hl.noteMerged')}
+        </p>
+      ) : null}
+      <div className="rowgrid hcols">
         <span>{t('hl.asset')}</span>
-        <span>{t('hl.share')}</span>
+        <span className="c-price">{t('hl.price')}</span>
+        <span className="c-trend">{hasBars ? t('hl.trend') : t('hl.avg')}</span>
+        <span className="c-share">{t('hl.share')}</span>
         <button onClick={() => setSort(nextSort('value'))} aria-label={t('hl.sortValue')}>
           {merged ? t('hl.estValue') : t('hl.value')}
-          <Icon name="sort" size={13} />
+          {arrow('value') ?? <Icon name="sort" size={12} />}
         </button>
         <button onClick={() => setSort(nextSort('day'))} aria-label={t('hl.sortDay')}>
           {t('hl.day')}
-          <Icon name="sort" size={13} />
+          {arrow('day') ?? <Icon name="sort" size={12} />}
         </button>
         <span />
       </div>
       {rows.map((r) => {
         const extra = merged && r.moved > 0 ? r.moved : 0;
         const expanded = open === r.key;
-        const capOver = !r.cash && !r.isEtf && isOver(s, d, r.symbol);
+        const over = !acct && !r.cash && !r.isEtf && isOver(s, d, r.symbol);
+        const exp = exposurePct(d, r.symbol);
         return (
-          <div className="hitem" key={r.key}>
-            <button className="hgrid hrow" aria-expanded={expanded} onClick={() => setOpen(expanded ? '' : r.key)}>
+          <article className="hitem" key={r.key}>
+            <button className="rowgrid hrow" aria-expanded={expanded} onClick={() => setOpen(expanded ? '' : r.key)}>
               <span className="stk">
                 <span className="logo" aria-hidden="true">
                   {r.cash ? '$' : r.label.slice(0, 1)}
                 </span>
                 <span style={{ minWidth: 0 }}>
-                  <span className="sym">{r.label}</span>
+                  <span className="sym">
+                    <span className="sym-t">{r.label}</span>
+                    {over ? <span className="badge-warn">{merged ? t('hl.overBadge') : t('hl.overExp', { p: exp.toFixed(1) })}</span> : null}
+                  </span>
+                  {over ? <span className="sm-warn">{merged ? t('hl.overBadge') : t('hl.overExp', { p: exp.toFixed(1) })}</span> : null}
                   {r.p?.noQuote ? (
                     <span className="name">
                       <ValuedNote at={r.p.valuedAt} />
@@ -461,38 +558,41 @@ function HoldingsList({ s, d, acct, setAcct, scopeTotal }: { s: AppState; d: Der
                   )}
                 </span>
               </span>
+              <span className="c-price">{r.cash || !r.p ? '—' : usd(r.p.price, r.p.price < 2 && r.p.price !== 1 ? 3 : 2)}</span>
+              <span className="c-trend">{r.cash || !r.p ? '—' : hasBars ? r.p.noQuote ? '—' : <Spark s={s} sym={r.symbol} /> : usd(r.p.costBasis, 2)}</span>
               <span className="share">
                 <span className="rail" aria-hidden="true">
                   <i style={{ width: `${(100 * (r.value - extra)) / max}%` }} />
                   {extra ? <i style={{ width: `${(100 * extra) / max}%` }} /> : null}
                 </span>
-                <span className={capOver ? 'warn' : ''}>{scopeTotal ? ((r.value / scopeTotal) * 100).toFixed(1) : '0'}%</span>
+                <span>{scopeTotal ? ((r.value / scopeTotal) * 100).toFixed(1) : '0'}%</span>
               </span>
               <span className="hval">{usd(r.value, 2)}</span>
               <span className={tone(r.day)}>{r.cash || r.day == null ? '—' : signedUsd(r.day, 2)}</span>
               <span className="chev">
-                <Icon name="down" size={17} />
+                <Icon name="down" size={15} />
               </span>
             </button>
             {expanded ? (
               <div className="detail">
-                <Detail s={s} d={d} r={r} acct={acct} merged={merged} />
+                <Detail s={s} d={d} r={r} acct={acct} />
               </div>
             ) : null}
-          </div>
+          </article>
         );
       })}
-      <p className="small-note">
-        {merged ? (
-          <>
-            <i className="stripe" />
-            {t('hl.noteMerged')}
-          </>
-        ) : (
-          t('hl.note')
-        )}
-        {view.positions.some((p) => p.priceSource !== 'quote' && !p.noQuote) ? ` ${t('hl.noteNoQuote')}` : ''}
-      </p>
+      <div className="footnote">
+        <span>
+          {s.isSample ? t('hl.footSample') : s.market.fetchedAt ? t('hl.footQuotes', { t: timeLabel(s.market.fetchedAt) }) : t('hl.footLocal')}
+          {view.positions.some((p) => p.priceSource !== 'quote' && !p.noQuote) ? ` · ${t('hl.noteNoQuote')}` : ''}
+        </span>
+        <a className="linkbtn" href="#/holdings/edit">
+          {t('hl.manage')}
+        </a>
+        <a className="linkbtn" href="#/settings">
+          {t('hl.backup')}
+        </a>
+      </div>
     </section>
   );
 }
@@ -505,35 +605,13 @@ function cashSub(s: AppState, acct: string, lang: 'zh' | 'en'): string {
   return withCash.length > 1 ? t('hl.cashAccounts', { n: withCash.length }) : 'USD';
 }
 
-const capId = (sym: string) => `cap-${sym}`;
-const capRule = (s: AppState, sym: string) => s.alerts.find((a) => a.id === capId(sym));
-/** 含 ETF 的敞口占总资产 % */
-const exposurePct = (d: Derived, sym: string) => (d.view.totalValue ? ((d.exposure[sym] ?? 0) / d.view.totalValue) * 100 : 0);
-function isOver(s: AppState, d: Derived, sym: string): boolean {
-  const r = capRule(s, sym);
-  return !!r && exposurePct(d, sym) > r.value;
-}
-
-function setCap(sym: string, value: number | null) {
-  setState((st) => {
-    const rest = st.alerts.filter((a) => a.id !== capId(sym));
-    return { alerts: value == null ? rest : [...rest, { id: capId(sym), type: 'weight_above', symbol: sym, value, viaEtf: true }] };
-  });
-}
-
-function Detail({ s, d, r, acct, merged }: { s: AppState; d: Derived; r: Row; acct: string; merged: boolean }) {
+function Detail({ s, d, r, acct }: { s: AppState; d: Derived; r: Row; acct: string }) {
   const lang = getLang();
   if (r.cash) {
     const by = Object.entries(s.cashByAccount).filter(([a, v]) => v > 0 && (!acct || a === acct));
     return (
       <>
-        <div className="lots">
-          {by.map(([a, v]) => (
-            <span key={a}>
-              {accountName(a, lang)} · {usd(v, 2)}
-            </span>
-          ))}
-        </div>
+        <span className="sources">{by.map(([a, v]) => `${accountName(a, lang)} · ${usd(v, 2)}`).join('　/　')}</span>
         <p className="small-note" style={{ margin: 0 }}>
           {t('hl.cashNote')}
         </p>
@@ -546,60 +624,47 @@ function Detail({ s, d, r, acct, merged }: { s: AppState; d: Derived; r: Row; ac
   const via = Object.entries(ov?.sources ?? {});
   const capped = capRule(s, r.symbol);
   const exp = exposurePct(d, r.symbol);
+  const qty = lots.reduce((a, h) => a + h.qty, 0);
   return (
     <>
-      <div className="lots">
-        {lots.map((h, i) => (
-          <span key={i}>
-            {accountName(accountOf(h), lang)} · {num(h.qty, 4)} {t('hl.shares')} × {p ? usd(p.price, 2) : '—'}
-          </span>
-        ))}
-      </div>
       {p ? (
-        <div className="dgrid">
+        <div className="metricsline">
           <div>
-            <span className="label">{t('hl.price')}</span>
-            <b>{usd(p.price, 2)}</b>
-            <span className={`label ${tone(p.dayChange)}`}>{p.dayChange != null ? `${signedUsd(p.dayChange, 2)} · ${signedPct(p.dayPct ?? 0)}` : p.priceSource === 'quote' ? '—' : t(p.priceSource === 'manual' ? 'hold.priceImport' : 'hold.priceCost')}</span>
+            <small>{t('hl.held')}</small>
+            {num(qty, 4)} {p.noQuote ? t('hl.units') : t('hl.shares')}
           </div>
           <div>
-            <span className="label">{t('hl.value')}</span>
-            <b>{usd(p.marketValue, 2)}</b>
-            <span className={`label ${tone(p.dayPnl)}`}>{p.dayPnl != null ? `${t('hl.day')} ${signedUsd(p.dayPnl, 2)}` : ' '}</span>
+            <small>{t('hl.avg')}</small>
+            {usd(p.costBasis, 2)}
           </div>
           <div>
-            <span className="label">{t('hl.cost')}</span>
-            <b>{usd(p.cost, 2)}</b>
-            <span className="label">
-              {t('hl.avg')} {usd(p.costBasis, 2)}
+            <small>{t('hl.directValue')}</small>
+            {usd(p.marketValue, 2)}
+          </div>
+          <div>
+            <small>{t('hl.unrealized')}</small>
+            <span className={tone(p.totalPnl)}>
+              {signedUsd(p.totalPnl, 2)} {p.totalPct != null ? <small style={{ display: 'inline' }}>{signedPct(p.totalPct)}</small> : null}
             </span>
           </div>
-          <div>
-            <span className="label">{t('hl.unrealized')}</span>
-            <b className={tone(p.totalPnl)}>{signedUsd(p.totalPnl, 2)}</b>
-            <span className={`label ${tone(p.totalPct)}`}>{p.totalPct != null ? signedPct(p.totalPct) : '—'}</span>
-          </div>
-          {p.high52 && p.low52 ? (
-            <div>
-              <span className="label">{t('hl.range52')}</span>
-              <b>
-                {usd(p.low52, 2)} – {usd(p.high52, 2)}
-              </b>
-            </div>
-          ) : null}
         </div>
       ) : null}
-      {ov && ov.moved !== 0 ? (
-        <p className="small-note" style={{ margin: 0 }}>
-          {ov.isEtf
-            ? t('hl.etfOverlap', { v: usd(-ov.moved), rest: usd(ov.value) })
-            : t('hl.viaEtf', { d: usd(ov.direct), via: via.map(([e, v]) => `${e} ${usd(v)}`).join(lang === 'zh' ? '、' : ', '), p: exp.toFixed(1) })}
-          {merged ? '' : ` ${t('hl.mergeHint')}`}
-        </p>
-      ) : !r.isEtf && d.exposure[r.symbol] && d.exposure[r.symbol]! > (p?.marketValue ?? 0) + 0.01 ? (
-        <p className="small-note" style={{ margin: 0 }}>
-          {t('hl.exposure', { p: exp.toFixed(1) })}
-        </p>
+      <div className="split-line">
+        <span className="sources">{lots.map((h) => `${accountName(accountOf(h), lang)} · ${p ? usd(h.qty * p.price, 2) : '—'}`).join('　/　')}</span>
+        <button className="linkbtn" onClick={() => openHolding(r.symbol)}>
+          {t('hl.details')} <Icon name="arrow" size={15} />
+        </button>
+      </div>
+      {ov && ov.moved > 0 ? (
+        <div className="via">
+          {t('hl.viaLine', { d: usd(ov.direct, 2), e: usd(ov.moved, 2) })} <b>{usd(exposureOf(d, r.symbol), 2)}（{exp.toFixed(1)}%）</b>{' '}
+          <span className="small-note" style={{ margin: 0 }}>
+            {via.map(([e, v]) => `${e} ${usd(v)}`).join(' · ')}
+          </span>
+          {capped && exp > capped.value ? <span className="warn"> {t('hl.overCap', { p: capped.value })}</span> : null}
+        </div>
+      ) : ov && ov.moved < 0 ? (
+        <div className="via">{t('hl.etfOverlap', { v: usd(-ov.moved), rest: usd(ov.value) })}</div>
       ) : null}
       <div className="actionsRow">
         <a className="linkbtn" href="#/holdings/edit">
@@ -610,14 +675,14 @@ function Detail({ s, d, r, acct, merged }: { s: AppState; d: Derived; r: Row; ac
             <a className="linkbtn" href={`#/analysis/flow/${encodeURIComponent(r.symbol)}`}>
               {t('hl.sources')}
             </a>
+            <a className="linkbtn" href={`#/analysis/simulate/${encodeURIComponent(r.symbol)}`}>
+              {t('hl.simulate')}
+            </a>
             <a className="linkbtn" href="#/activity/alerts">
               {t('hl.addAlert')}
             </a>
             <a className="linkbtn" href="#/activity/plans">
               {t('hl.plan')}
-            </a>
-            <a className="linkbtn" href={`#/analysis/options`}>
-              {t('hl.options')}
             </a>
             <span className="linkbtn">
               <QuoteLink s={s} symbol={r.symbol} />
@@ -625,28 +690,6 @@ function Detail({ s, d, r, acct, merged }: { s: AppState; d: Derived; r: Row; ac
           </>
         ) : null}
       </div>
-      {!r.isEtf && !p?.noQuote ? (
-        <div className="caprow">
-          <div className="row" style={{ gap: 12 }}>
-            <button className="toggle" role="switch" aria-checked={!!capped} onClick={() => setCap(r.symbol, capped ? null : Math.max(5, Math.ceil(exp)))}>
-              {t('hl.cap')}
-              <span className="switch" />
-            </button>
-            {capped ? (
-              <span className={`label ${exp > capped.value ? 'warn' : ''}`} aria-live="polite">
-                {exp > capped.value ? t('hl.capOver', { p: exp.toFixed(1), d: (exp - capped.value).toFixed(1) }) : t('hl.capOk', { p: exp.toFixed(1) })}
-              </span>
-            ) : null}
-          </div>
-          {capped ? (
-            <label className="limit">
-              {t('hl.capLimit')}
-              <input type="range" min={5} max={100} step={0.5} value={capped.value} onChange={(e) => setCap(r.symbol, Number(e.target.value))} />
-              <output>{capped.value}%</output>
-            </label>
-          ) : null}
-        </div>
-      ) : null}
     </>
   );
 }

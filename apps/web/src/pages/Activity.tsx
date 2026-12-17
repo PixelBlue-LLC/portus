@@ -11,8 +11,12 @@ import { PageTop } from './Analysis';
 import { AlertsCard, PlansSection } from './Plans';
 import { WatchlistCard } from './Watchlist';
 import { Calendar } from './Calendar';
-import { AlertsSummary, Attribution, NextSteps, UpcomingCard } from './Today';
-import { Card } from '../ui';
+import { Attribution, NextSteps } from './Today';
+import { eventTag, eventTime, upcomingEvents } from './Calendar';
+import { accountName, watchStatus } from 'portus-core';
+import { usd } from '../format';
+import { todayLocal } from '../actions';
+import { openHolding } from '../cap';
 
 const SUBS: Array<{ key: string; label: MsgKey }> = [
   { key: '', label: 'sub.all' },
@@ -105,33 +109,153 @@ function NoteRow({ n }: { n: Note }) {
   );
 }
 
-function Brief({ s, d }: { s: AppState; d: Derived }) {
-  if (!d.view.positions.length) return null;
+type TL = { date: string; when: string; title: string; body?: string; warn?: boolean; actions?: React.ReactNode; key: string };
+
+function TLRow({ x }: { x: TL }) {
+  return (
+    <article className={`event tl ${x.warn ? 'is-warn' : ''}`}>
+      <span className={`when ${x.warn ? 'warn' : ''}`}>{x.when}</span>
+      <div>
+        <h3>{x.title}</h3>
+        {x.body ? <p>{x.body}</p> : null}
+      </div>
+      <div className="acts">{x.actions}</div>
+    </article>
+  );
+}
+
+const mmdd = (ymd: string) => `${ymd.slice(5, 7)}-${ymd.slice(8, 10)}`;
+const localDay = (iso: string) => {
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
+
+/** 「全部」：今天 / 即将发生 / 过去 的时间线 */
+function Timeline({ s, d }: { s: AppState; d: Derived }) {
+  const lang = getLang();
+  const today = todayLocal();
+  const [why, setWhy] = useState(false);
+  const todayItems: TL[] = [];
+  const next: TL[] = [];
+  const past: TL[] = [];
+
+  for (const h of d.alertHits) {
+    const cap = h.id.startsWith('cap-');
+    todayItems.push({
+      key: 'a' + h.id + h.subject,
+      date: today,
+      when: cap ? t('tl.capHit') : t('tl.alertHit'),
+      warn: true,
+      title: cap ? t('tl.capTitle', { s: h.subject, p: h.actual }) : h.subject,
+      body: h.text,
+      actions: cap ? (
+        <>
+          <button className="btn small" onClick={() => openHolding(h.subject)}>
+            {t('hl.details')}
+          </button>
+          <a className="linkbtn" href={`#/analysis/simulate/${encodeURIComponent(h.subject)}`}>
+            {t('flow.tryIt')}
+          </a>
+        </>
+      ) : (
+        <a className="linkbtn" href="#/activity/alerts">
+          {t('tl.manage')}
+        </a>
+      ),
+    });
+  }
+  for (const w of s.watchlist ?? []) {
+    const q = s.market.quotes[w.symbol];
+    if (!w.target || !watchStatus(w, q?.price).reached) continue;
+    todayItems.push({ key: 'w' + w.symbol, date: today, when: t('tl.watchHit'), warn: true, title: t('watch.hit', { s: w.symbol, t: w.target.toFixed(2), p: q!.price.toFixed(2) }), actions: <a className="linkbtn" href="#/activity/alerts">{t('tl.manage')}</a> });
+  }
+  if (d.view.positions.length)
+    todayItems.push({
+      key: 'brief',
+      date: today,
+      when: t('brief.title'),
+      title: d.headline,
+      body: d.subline,
+      actions: (
+        <button className="linkbtn" aria-expanded={why} onClick={() => setWhy((x) => !x)}>
+          {why ? t('tl.hideWhy') : t('tl.why')}
+        </button>
+      ),
+    });
+
+  // 分批计划的每一批
+  s.plans
+    .filter((p) => !p.archived)
+    .forEach((p) =>
+      p.tranches.forEach((tr, j) => {
+        if (tr.status === 'cancelled') return;
+        const date = tr.status === 'filled' ? tr.filledOn ?? tr.date ?? '' : tr.date ?? '';
+        if (!date) return;
+        const side = p.side === 'buy' ? t('tl.buy') : t('tl.sell');
+        const item: TL = {
+          key: `p${p.id}-${tr.id}`,
+          date,
+          when: mmdd(date),
+          title: t('tl.tranche', { s: p.symbol, n: j + 1, side }),
+          body: `${p.account ? accountName(p.account, lang) + '　' : ''}${tr.status === 'filled' && tr.fillQty && tr.fillPrice ? t('tl.filled', { q: tr.fillQty, p: usd(tr.fillPrice, 2) }) : t(tr.status === 'placed' ? 'tl.placed' : 'tl.planned', { q: tr.qty ?? '—', p: tr.limit ? usd(tr.limit, 2) : '—' })}`,
+          warn: tr.status !== 'filled' && date < today,
+          actions: <a className="linkbtn" href="#/activity/plans">{t('tl.seeTranche')}</a>,
+        };
+        (date === today ? todayItems : date > today ? next : past).push(item);
+      }),
+    );
+
+  // 接下来 30 天的日程（最多 6 条）
+  for (const e of upcomingEvents(s, 30).slice(0, 6)) {
+    const time = eventTime(e, s);
+    const item: TL = { key: 'e' + e.date + e.kind + (e.symbol ?? ''), date: e.date, when: mmdd(e.date), title: e.title, body: [eventTag(e), time].filter(Boolean).join(' · '), actions: <a className="linkbtn" href="#/activity/calendar">{t('tl.calendar')}</a> };
+    (e.date === today ? todayItems : next).push(item);
+  }
+
+  for (const n of (s.notes ?? []).slice(0, 8)) {
+    const day = localDay(n.at);
+    const item: TL = { key: 'n' + n.id, date: day, when: day === today ? t('note.kind') : mmdd(day), title: t('note.kind'), body: n.text, actions: <a className="linkbtn" href="#/activity/notes">{t('tl.notes')}</a> };
+    (day === today ? todayItems : past).push(item);
+  }
+
+  next.sort((a, b) => a.date.localeCompare(b.date));
+  past.sort((a, b) => b.date.localeCompare(a.date));
+  const group = (title: string, items: TL[], extra?: React.ReactNode) =>
+    items.length || extra ? (
+      <div className="group">
+        <h2>{title}</h2>
+        {items.map((x) => (
+          <TLRow key={x.key} x={x} />
+        ))}
+        {extra}
+      </div>
+    ) : null;
+
   return (
     <>
-      <Card>
-        <span className="label">{t('brief.title')}</span>
-        <h2 style={{ fontSize: '1.35rem', lineHeight: 1.4 }}>{d.headline}</h2>
-        {d.subline ? <p className="lead">{d.subline}</p> : null}
-      </Card>
-      <Card>
-        <h2>{t('today.what')}</h2>
-        <Attribution s={s} d={d} />
-      </Card>
-      <Card>
-        <h2>{t('today.watch')}</h2>
-        {d.watch.length ? (
-          <ol className="list">
-            {d.watch.map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ol>
-        ) : (
-          <p className="muted" style={{ margin: 0, fontSize: 14 }}>
-            {t('today.watchEmpty')}
-          </p>
-        )}
-      </Card>
+      <NextSteps s={s} />
+      {group(
+        `${t('tl.today')}　${today.slice(5).replace('-', ' / ')}`,
+        todayItems,
+        why ? (
+          <div className="inset" style={{ marginLeft: 26 }}>
+            <Attribution s={s} d={d} />
+            {d.watch.length ? (
+              <>
+                <h3 style={{ marginTop: 12 }}>{t('today.watch')}</h3>
+                <ol className="list">
+                  {d.watch.map((w) => (
+                    <li key={w}>{w}</li>
+                  ))}
+                </ol>
+              </>
+            ) : null}
+          </div>
+        ) : null,
+      )}
+      {group(t('tl.next'), next.slice(0, 12))}
+      {group(t('tl.past'), past.slice(0, 10))}
+      {!todayItems.length && !next.length && !past.length ? <div className="inset">{t('tl.empty')}</div> : null}
     </>
   );
 }
@@ -162,28 +286,7 @@ export function Activity({ s, d, route }: { s: AppState; d: Derived; route: stri
     ) : (
       <div className="inset">{t('note.empty')}</div>
     );
-  else
-    body = (
-      <>
-        <NextSteps s={s} />
-        <AlertsSummary s={s} d={d} />
-        <Brief s={s} d={d} />
-        <UpcomingCard s={s} />
-        {notes.length ? (
-          <section>
-            <div className="groupTitle">{t('note.recent')}</div>
-            {notes.slice(0, 3).map((n) => (
-              <NoteRow key={n.id} n={n} />
-            ))}
-            {notes.length > 3 ? (
-              <a className="linkbtn" href="#/activity/notes">
-                {t('note.all', { n: notes.length })}
-              </a>
-            ) : null}
-          </section>
-        ) : null}
-      </>
-    );
+  else body = <Timeline s={s} d={d} />;
 
   return (
     <div className="stream">

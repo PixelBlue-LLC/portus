@@ -109,6 +109,13 @@ function Line({ p, compact }: { p: Placed; compact?: boolean }) {
   );
 }
 
+/** 动态页时间线用：事件在主时区的时间（全天事件为空） */
+export function eventTime(e: MarketEvent, s: AppState): string {
+  const { tz, tz2 } = zones(s);
+  return place([e], tz, tz2)[0]?.time ?? '';
+}
+export { tagOf as eventTag };
+
 /** 「今天」页用的单行 */
 export function EventLine({ e, s }: { e: MarketEvent; s: AppState }) {
   const { tz, tz2 } = zones(s);
