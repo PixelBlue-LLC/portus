@@ -278,15 +278,20 @@ export function Activity({ s, d, route }: { s: AppState; d: Derived; route: stri
   else if (sub.key === 'calendar') body = <div className="embedded col"><Calendar s={s} /></div>;
   else if (sub.key === 'notes')
     body = notes.length ? (
-      <div>
+      <div className="readable">
         {notes.map((n) => (
           <NoteRow key={n.id} n={n} />
         ))}
       </div>
     ) : (
-      <div className="inset">{t('note.empty')}</div>
+      <div className="inset readable">{t('note.empty')}</div>
     );
-  else body = <Timeline s={s} d={d} />;
+  else
+    body = (
+      <div className="readable">
+        <Timeline s={s} d={d} />
+      </div>
+    );
 
   return (
     <div className="stream">

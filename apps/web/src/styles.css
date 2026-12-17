@@ -604,7 +604,9 @@ button.node[aria-pressed='true'] { color: var(--link); }
 button.node[aria-pressed='true'] b { color: var(--link); }
 
 /* ---------- 动态 ---------- */
-.stream { max-width: 895px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.stream { width: 100%; display: flex; flex-direction: column; gap: 14px; }
+/* 时间线和笔记按阅读宽度排；页头、子标签和其他子页跟「洞察」一样用全宽，切换时标题不跳 */
+.readable { max-width: 895px; width: 100%; }
 .event { display: grid; grid-template-columns: 114px 1fr auto; align-items: center; gap: 24px; padding: 20px 0; border-top: 1px solid var(--line); }
 .event time, .event .when { color: var(--muted); font-size: 0.9rem; align-self: start; padding-top: 2px; }
 .event h3 { margin: 0; font-size: 1.0625rem; font-weight: 600; letter-spacing: -0.02em; }
@@ -702,7 +704,13 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 .lot-row label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .lot-row .input { min-height: 38px; padding: 0 8px; font-size: 14px; }
 .edit-row .input[readonly] { background: var(--pale); color: var(--muted); }
-@media (max-width: 720px) { .lot-row { grid-template-columns: 1fr 1fr 1fr 36px; align-items: end; } }
+/* 窄屏：日期单独一行（日期框太窄会被截掉），数量和价格在下一行；每笔之间画一条线 */
+@media (max-width: 720px) {
+  .lot-row { grid-template-columns: 1fr 1fr 36px; align-items: end; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .lot-row > label:first-child { grid-column: 1 / 3; }
+  .lot-row > button { grid-column: 3; grid-row: 1; }
+  .lot-row .input[type='date'] { width: 100%; min-width: 0; }
+}
 
 /* 资产页走势：投入成本线和图例 */
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.8rem; color: var(--muted); margin-top: 4px; }
@@ -904,3 +912,27 @@ button.node[aria-pressed='true'] b { color: var(--link); text-decoration: underl
 .badge-warn { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .charthead { flex-wrap: wrap; row-gap: 6px; }
 @media (max-width: 720px) { .brand { font-size: 1.68rem; } .charthead .range { width: 100%; justify-content: space-between; } }
+
+/* 拉日线的进度（状态行） */
+.hist-chip { display: inline-flex; align-items: center; gap: 6px; font-size: .82rem; color: var(--muted); white-space: nowrap; }
+.hist-chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--primary); animation: hist-pulse 1.2s ease-in-out infinite; }
+@keyframes hist-pulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .hist-chip i { animation: none; } }
+@media (max-width: 720px) { .hist-chip { font-size: .76rem; } }
+
+/* 窄屏：分批计划每一批排成两行（日期 + 金额，限价 + 状态），成交价单独一行，不用左右滑 */
+@media (max-width: 720px) {
+  .tranches { overflow: visible; gap: 0; }
+  .tranche.head { display: none; }
+  .tranche { min-width: 0; grid-template-columns: 1fr 1fr 36px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .tranche > :last-child { grid-column: 3; grid-row: 1; }
+  .tranche > :nth-child(5) { grid-column: 1 / 3; }
+  .tranche > .fill-none { display: none; }
+  .tranche .input[type='date'] { min-width: 0; }
+}
+/* 窄屏：穿透明细只留股票和合计两列（经哪些 ETF 写在股票下面） */
+@media (max-width: 720px) {
+  .lt-row { grid-template-columns: 1fr auto; }
+  .lt-row > :nth-child(2), .lt-row > :nth-child(3) { display: none; }
+  .lt-row > :last-child { text-align: right; }
+}

@@ -403,7 +403,7 @@ function PlanCard({ plan, price }: { plan: Plan; price: number | null }) {
                 />
               </div>
             ) : (
-              <span className="label">—</span>
+              <span className="label fill-none">—</span>
             )}
             <button
               className="btn icon small"

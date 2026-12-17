@@ -14,7 +14,6 @@ export interface Settings {
   colorConvention: 'us' | 'cn';
   rules: ConcentrationRule[];
   /** 多个账户时：merged = 同一只股票合成一条，split = 按账户分开 */
-  accountView: 'merged' | 'split';
   /** 界面语言；auto = 跟随浏览器 */
   lang: LangPref;
   /** Twelve Data 的 key，用来拉日线算相关性 */
@@ -94,6 +93,8 @@ export interface AppState {
   /** 日线缓存，按天刷新 */
   history: HistoryCache;
   historyLoading?: boolean;
+  /** 正在拉日线时的进度（不存进浏览器） */
+  historyProgress?: { done: number; total: number };
   /** 导入的期权链：标的 → 合约 */
   chains: Record<string, ChainCache>;
   /** 首次使用引导已关掉 */
@@ -161,7 +162,6 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   colorConvention: 'us',
   rules: DEFAULT_RULES,
-  accountView: 'merged',
   lang: 'auto',
   twelveDataKey: '',
   tzPrimary: '',
@@ -226,7 +226,7 @@ const listeners = new Set<() => void>();
 
 function persist() {
   try {
-    const { loading: _loading, translating: _translating, historyLoading: _hl, ...rest } = state;
+    const { loading: _loading, translating: _translating, historyLoading: _hl, historyProgress: _hp, ...rest } = state;
     localStorage.setItem(KEY, JSON.stringify(rest));
   } catch {
     // 隐私模式或存储已满时不影响使用，只是刷新后不保留

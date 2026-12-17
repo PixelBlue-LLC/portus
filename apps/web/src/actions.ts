@@ -252,6 +252,18 @@ export function todayLocal(): string {
  * from：至少要覆盖到哪天（资产页按买入日期回推走势时要更早的日线）；今天拉过、但不够早的也重拉。
  * onProgress 用来在页面上显示「第几批」。
  */
+/** 拉日线还要多久（分钟）：免费档每分钟 8 只，第一批不用等 */
+export function historyEtaMin(p: { done: number; total: number }): number {
+  const left = Math.ceil(Math.max(0, p.total - p.done) / 8);
+  return p.done === 0 ? Math.max(0, left - 1) : left;
+}
+
+/** 状态行和走势图下面共用的进度文字 */
+export function historyProgressText(p: { done: number; total: number }): string {
+  const eta = historyEtaMin(p);
+  return `${t('hist.progress', { done: p.done, total: p.total })} · ${eta < 1 ? t('hist.soon') : t('hist.eta', { n: eta })}`;
+}
+
 export async function refreshHistory(symbols: string[], onProgress?: (done: number, total: number) => void, from?: string): Promise<void> {
   const s = getState();
   const key = s.settings.twelveDataKey;
@@ -260,13 +272,17 @@ export async function refreshHistory(symbols: string[], onProgress?: (done: numb
   const covers = s.history.coversFrom ?? {};
   const todo = [...new Set(symbols.map((x) => x.toUpperCase()))].filter((x) => s.history.fetchedOn[x] !== today || (from && (covers[x] ?? '9999') > from));
   if (!todo.length) return;
-  setState({ historyLoading: true });
+  setState({ historyLoading: true, historyProgress: { done: 0, total: todo.length } });
+  const progress = (done: number, total: number) => {
+    setState({ historyProgress: { done, total } });
+    onProgress?.(done, total);
+  };
   try {
     const { fetchDaily, barsSince, HISTORY_DAYS } = await import('./data/twelvedata');
     const size = from ? barsSince(from, today) : HISTORY_DAYS;
     // 这次请求大约覆盖到哪天（按日历天估，用来判断下次要不要重拉）
     const reach = new Date(Date.parse(`${today}T00:00:00Z`) - Math.floor(((size - 15) * 7) / 5) * 864e5).toISOString().slice(0, 10);
-    const r = await fetchDaily(todo, key, onProgress, size);
+    const r = await fetchDaily(todo, key, progress, size);
     setState((st) => {
       const fetchedOn = { ...st.history.fetchedOn };
       const coversFrom = { ...(st.history.coversFrom ?? {}) };
@@ -277,6 +293,6 @@ export async function refreshHistory(symbols: string[], onProgress?: (done: numb
       return { history: { bars: { ...st.history.bars, ...r.bars }, fetchedOn, coversFrom, errors: r.errors } };
     });
   } finally {
-    setState({ historyLoading: false });
+    setState({ historyLoading: false, historyProgress: undefined });
   }
 }

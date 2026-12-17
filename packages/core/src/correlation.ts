@@ -130,7 +130,7 @@ export function weightedCorrelation(m: CorrelationMatrix, candidate: string, wei
  */
 export function orderByCorrelation(m: CorrelationMatrix): string[] {
   const n = m.symbols.length;
-  const ok = m.symbols.map((s, i) => i).filter((i) => !m.missing.includes(m.symbols[i]!));
+  const ok = m.symbols.map((_, i) => i).filter((i) => !m.missing.includes(m.symbols[i]!));
   const avg = (i: number) => {
     const vs = ok.filter((j) => j !== i).map((j) => m.values[i]![j]).filter((v): v is number => v != null);
     return vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : -2;

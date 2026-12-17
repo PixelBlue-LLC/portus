@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { nameIn, ruleLabel, type ConcentrationResult, type SectorPerf } from 'portus-core';
+import { nameIn, ruleLabel, type ConcentrationResult } from 'portus-core';
 import { signedPct, signedUsd } from './format';
 import { getLang, t } from './i18n';
 
@@ -16,11 +16,6 @@ export function Money({ v, pct, digits = 0 }: { v: number | null; pct?: number |
       {pct != null ? ` · ${signedPct(pct)}` : ''}
     </span>
   );
-}
-
-export function Pct({ v, digits = 2 }: { v: number | null | undefined; digits?: number }) {
-  if (v == null) return <span className="muted">—</span>;
-  return <span className={tone(v)}>{signedPct(v, digits)}</span>;
 }
 
 export function Card({ children, tight, className = '' }: { children: ReactNode; tight?: boolean; className?: string }) {
@@ -60,35 +55,6 @@ export function ConcRow({ c }: { c: ConcentrationResult }) {
         <i style={{ width: `${Math.min(100, c.pct)}%`, background: c.over ? undefined : okColor }} />
         <b style={{ left: `${Math.min(100, c.limit)}%` }} />
       </div>
-    </div>
-  );
-}
-
-/** 板块色块：跌越多颜色越深 */
-export function HeatGrid({ sectors, limit = 6 }: { sectors: SectorPerf[]; limit?: number }) {
-  if (!sectors.length) return <p className="muted" style={{ margin: 0, fontSize: 14 }}>{t('heat.empty')}</p>;
-  const pick = sectors.length > limit ? [...sectors.slice(0, limit / 2), ...sectors.slice(-limit / 2)] : sectors;
-  const max = Math.max(...sectors.map((s) => Math.abs(s.changePct)), 1);
-  return (
-    <div className="heat">
-      {pick.map((s) => {
-        const a = 0.15 + (Math.abs(s.changePct) / max) * 0.75;
-        const base = s.changePct < 0 ? 'var(--down)' : 'var(--up)';
-        const strong = a > 0.55;
-        return (
-          <a
-            key={s.symbol}
-            href={`#/analysis/market/${s.symbol}`}
-            title={t('heat.open')}
-            style={{ background: `color-mix(in srgb, ${base} ${Math.round(a * 100)}%, var(--card))`, color: strong ? '#fff' : 'var(--ink)', textDecoration: 'none' }}
-          >
-            <span className="n">
-              {nameIn(s.name, getLang())} {s.symbol}
-            </span>
-            <span className="v">{signedPct(s.changePct, 1)}</span>
-          </a>
-        );
-      })}
     </div>
   );
 }

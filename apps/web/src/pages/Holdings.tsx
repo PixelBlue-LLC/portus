@@ -22,7 +22,7 @@ import {
 import { refreshMarket } from '../actions';
 import { usd } from '../format';
 import { getLang, t } from '../i18n';
-import { setState, updateSettings, type AppState } from '../store';
+import { setState, type AppState } from '../store';
 import { Card, Money } from '../ui';
 
 /** 没有行情的持仓，市值登记超过这么多天就标黄提醒更新 */
@@ -258,15 +258,13 @@ export function HoldingsEditor({ s }: { s: AppState }) {
           current={{ holdings: workingHoldings, cash: workingCash }}
           wasSample={wasSample}
           defaultAccount={pending.broker ?? (pending.source === 'paste' ? acct : accounts.length === 1 && !workingHoldings.length ? accounts[0]! : '')}
-          accountView={s.settings.accountView}
           onCancel={() => setPending(null)}
-          onConfirm={(applied, account, view) => {
+          onConfirm={(applied, account) => {
             setRows(applied.holdings.map(toRow));
             setCash(Object.fromEntries(Object.entries(applied.cash).map(([a, v]) => [a, String(v)])));
             setExtraAccounts([]);
             setAcct(account);
             setWasSample(false);
-            if (view) updateSettings({ accountView: view });
             const sk = pending.skipped;
             const skip = sk.length ? t('edit.skipped', { n: sk.length, list: joinList(sk.slice(0, 3), getLang()) + (sk.length > 3 ? '…' : '') }) : '';
             setMsg(t('edit.imported', { n: pending.holdings.length, a: accountName(account, getLang()), skip }));
@@ -435,7 +433,6 @@ function ImportDialog({
   current,
   wasSample,
   defaultAccount,
-  accountView,
   onCancel,
   onConfirm,
 }: {
@@ -443,9 +440,8 @@ function ImportDialog({
   current: { holdings: Holding[]; cash: CashByAccount };
   wasSample: boolean;
   defaultAccount: string;
-  accountView: 'merged' | 'split';
   onCancel: () => void;
-  onConfirm: (applied: { holdings: Holding[]; cash: CashByAccount }, account: string, view?: 'merged' | 'split') => void;
+  onConfirm: (applied: { holdings: Holding[]; cash: CashByAccount }, account: string) => void;
 }) {
   const existing = accountNames(current.holdings, current.cash);
   const hasReal = !wasSample && current.holdings.length > 0;
@@ -500,7 +496,7 @@ function ImportDialog({
       ) : null}
 
       <div className="row">
-        <button className="btn primary" disabled={!applied} onClick={() => applied && onConfirm(applied, name, undefined)}>
+        <button className="btn primary" disabled={!applied} onClick={() => applied && onConfirm(applied, name)}>
           {t('dlg.confirm')}
         </button>
         <button className="btn" onClick={onCancel}>

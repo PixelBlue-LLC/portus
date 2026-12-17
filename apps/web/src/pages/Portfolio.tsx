@@ -9,7 +9,7 @@ import { isHidden, MASK, num, signedPct, signedUsd, timeLabel, usd } from '../fo
 import { getLang, t } from '../i18n';
 import { updateSettings, type AppState } from '../store';
 import { Icon } from '../icons';
-import { refreshHistory, todayLocal } from '../actions';
+import { historyProgressText, refreshHistory, todayLocal } from '../actions';
 import { capRule, exposureOf, exposurePct, isOver, openHolding } from '../cap';
 import { tone } from '../ui';
 import { QuoteLink } from './Sectors';
@@ -111,7 +111,7 @@ function Overview({ s, d, acct, setAcct }: { s: AppState; d: Derived; acct: stri
     if (bf.undated.length) notes.push({ text: t('bf.undated', { n: bf.undated.length, list: bf.undated.slice(0, 4).join(lang === 'zh' ? '、' : ', ') + (bf.undated.length > 4 ? '…' : '') }), warn: true, href: '#/holdings/edit', link: t('bf.addDates') });
     if (bf.missing.length) notes.push({ text: t('bf.missing', { list: bf.missing.slice(0, 4).join(lang === 'zh' ? '、' : ', ') + (bf.missing.length > 4 ? '…' : '') }), warn: true });
   } else if (!s.isSample) {
-    if (s.historyLoading) notes.push({ text: t('bf.loading') });
+    if (s.historyLoading) notes.push({ text: t('bf.loading') + (s.historyProgress ? historyProgressText(s.historyProgress) : '…') });
     else if (!tdKey) notes.push({ text: t('bf.needKey'), href: '#/settings', link: t('bf.toSettings') });
   }
   const base = v.totalValue - (v.dayPnl ?? 0);

@@ -37,7 +37,3 @@ export function timeLabel(iso?: string): string {
   return d.toLocaleString(getLang() === 'zh' ? 'zh-CN' : 'en-US', { month: getLang() === 'zh' ? 'numeric' : 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-export function ageMinutes(iso?: string): number | null {
-  if (!iso) return null;
-  return (Date.now() - new Date(iso).getTime()) / 60000;
-}
